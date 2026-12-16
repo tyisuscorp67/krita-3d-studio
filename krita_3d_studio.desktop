@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=krita_3d_studio
+X-Python-2-Compatible=false
+Name=Krita 3D Studio
+Comment=Visor 3D integrado con iluminacion y exportacion a capa
