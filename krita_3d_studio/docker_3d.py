@@ -1007,26 +1007,26 @@ class Viewport3D(QOpenGLWidget):
                 j_idx = obj.glb_model.selected_joint
                 rot = obj.glb_model.joint_rot[j_idx]
                 if ax_idx is not None:
-                    rot[ax_idx] = max(-180.0, min(180.0, rot[ax_idx] + step))
+                    rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + step))
                 else:
-                    rot[0] = max(-180.0, min(180.0, rot[0] + dy * 0.75))
-                    rot[1] = max(-180.0, min(180.0, rot[1] + dx * 0.75))
+                    rot[0] = max(-360.0, min(360.0, rot[0] + dy * 0.75))
+                    rot[1] = max(-360.0, min(360.0, rot[1] + dx * 0.75))
                 obj.glb_model.mark_pose_dirty()
                 self.joint_dragged.emit()
             elif self.modal_target == "mannequin_bone" and obj.mannequin is not None:
                 rot = obj.mannequin.joint_rot[st.selected_joint_id]
                 if ax_idx is not None:
-                    rot[ax_idx] = max(-160.0, min(160.0, rot[ax_idx] + step))
+                    rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + step))
                 else:
-                    rot[0] = max(-160.0, min(160.0, rot[0] + dy * 0.75))
-                    rot[1] = max(-160.0, min(160.0, rot[1] + dx * 0.75))
+                    rot[0] = max(-360.0, min(360.0, rot[0] + dy * 0.75))
+                    rot[1] = max(-360.0, min(360.0, rot[1] + dx * 0.75))
                 self.joint_dragged.emit()
             elif self.modal_target == "object":
                 if ax_idx is not None:
-                    obj.rot[ax_idx] = max(-180.0, min(180.0, obj.rot[ax_idx] + step))
+                    obj.rot[ax_idx] = max(-360.0, min(360.0, obj.rot[ax_idx] + step))
                 else:
-                    obj.rot[0] = max(-180.0, min(180.0, obj.rot[0] + dy * 0.75))
-                    obj.rot[1] = max(-180.0, min(180.0, obj.rot[1] + dx * 0.75))
+                    obj.rot[0] = max(-360.0, min(360.0, obj.rot[0] + dy * 0.75))
+                    obj.rot[1] = max(-360.0, min(360.0, obj.rot[1] + dx * 0.75))
                 obj.sync_mannequin_transform()
                 self.transform_updated.emit()
 
@@ -1485,18 +1485,18 @@ class Viewport3D(QOpenGLWidget):
                 j_idx = obj.glb_model.selected_joint
                 if j_idx in obj.glb_model.joint_rot:
                     rot = obj.glb_model.joint_rot[j_idx]
-                    rot[ax_idx] = max(-180.0, min(180.0, rot[ax_idx] + delta_deg))
+                    rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + delta_deg))
                     obj.glb_model.mark_pose_dirty()
                     self.joint_dragged.emit()
                     st.hud_changed.emit(tr("hud_rot_bone", ax_lbl, rot[ax_idx]))
             elif target == "mannequin_bone" and obj.mannequin is not None:
                 j_id = st.selected_joint_id
                 rot = obj.mannequin.joint_rot[j_id]
-                rot[ax_idx] = max(-160.0, min(160.0, rot[ax_idx] + delta_deg))
+                rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + delta_deg))
                 self.joint_dragged.emit()
                 st.hud_changed.emit(tr("hud_rot_bone", ax_lbl, rot[ax_idx]))
             elif target == "object":
-                obj.rot[ax_idx] = max(-180.0, min(180.0, obj.rot[ax_idx] + delta_deg))
+                obj.rot[ax_idx] = max(-360.0, min(360.0, obj.rot[ax_idx] + delta_deg))
                 obj.sync_mannequin_transform()
                 self.transform_updated.emit()
                 st.hud_changed.emit(tr("hud_rot_obj", ax_lbl, obj.rot[ax_idx]))
@@ -1771,7 +1771,7 @@ class Viewport3D(QOpenGLWidget):
                 for j_id, wp, radius in joints_vis:
                     is_sel = is_active_obj and (j_id == st.selected_joint_id)
                     col = (1.0, 0.72, 0.12) if is_sel else (0.18, 0.80, 1.0)
-                    r = radius * 0.52 * vscale * (1.28 if is_sel else 1.0)
+                    r = radius * 0.34 * vscale * (1.28 if is_sel else 1.0)
                     m = QMatrix4x4()
                     m.translate(wp.x(), wp.y(), wp.z())
                     m.scale(r, r, r)
@@ -2057,12 +2057,12 @@ class Viewport3D(QOpenGLWidget):
                 if obj.obj_type == "mannequin" and obj.mannequin is not None:
                     rot = obj.mannequin.joint_rot[st.selected_joint_id]
                     if event.buttons() & Qt.RightButton:
-                        rot[1] = max(-160.0, min(160.0, rot[1] + dx * 0.9))
+                        rot[1] = max(-360.0, min(360.0, rot[1] + dx * 0.9))
                     else:
                         delta_x = (dy * cos_y + dx * sin_y) * 0.85
                         delta_z = (dx * cos_y - dy * sin_y) * 0.85
-                        rot[0] = max(-160.0, min(160.0, rot[0] + delta_x))
-                        rot[2] = max(-160.0, min(160.0, rot[2] + delta_z))
+                        rot[0] = max(-360.0, min(360.0, rot[0] + delta_x))
+                        rot[2] = max(-360.0, min(360.0, rot[2] + delta_z))
                     self.joint_dragged.emit()
                     st.scene_changed.emit()
                     self.last_pos = event.pos()
@@ -2073,12 +2073,12 @@ class Viewport3D(QOpenGLWidget):
                     if j_idx in obj.glb_model.joint_rot:
                         rot = obj.glb_model.joint_rot[j_idx]
                         if event.buttons() & Qt.RightButton:
-                            rot[1] = max(-180.0, min(180.0, rot[1] + dx * 0.9))
+                            rot[1] = max(-360.0, min(360.0, rot[1] + dx * 0.9))
                         else:
                             delta_x = (dy * cos_y + dx * sin_y) * 0.85
                             delta_z = (dx * cos_y - dy * sin_y) * 0.85
-                            rot[0] = max(-180.0, min(180.0, rot[0] + delta_x))
-                            rot[2] = max(-180.0, min(180.0, rot[2] + delta_z))
+                            rot[0] = max(-360.0, min(360.0, rot[0] + delta_x))
+                            rot[2] = max(-360.0, min(360.0, rot[2] + delta_z))
                         obj.glb_model.mark_pose_dirty()
                         self.joint_dragged.emit()
                         st.scene_changed.emit()
@@ -2364,9 +2364,9 @@ class Studio3DWorkspace(QWidget):
         self.sl_bone_size = self._make_slider(pose_lay, tr("sl_points"), 30, 220, int(st.bone_visual_scale * 100), self.on_bone_size_changed)
 
         pose_lay.addWidget(QLabel(tr("lbl_bone_rot")))
-        self.ctrl_jx = self._make_coord_control(pose_lay, "Rot X:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(0, v))
-        self.ctrl_jy = self._make_coord_control(pose_lay, "Rot Y:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(1, v))
-        self.ctrl_jz = self._make_coord_control(pose_lay, "Rot Z:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(2, v))
+        self.ctrl_jx = self._make_coord_control(pose_lay, "Rot X:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(0, v))
+        self.ctrl_jy = self._make_coord_control(pose_lay, "Rot Y:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(1, v))
+        self.ctrl_jz = self._make_coord_control(pose_lay, "Rot Z:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(2, v))
 
         self.lbl_bone_pos = QLabel(tr("lbl_bone_pos"))
         pose_lay.addWidget(self.lbl_bone_pos)
