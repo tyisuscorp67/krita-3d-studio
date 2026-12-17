@@ -677,11 +677,11 @@ void main() {
     vec4 centerCol = sampleScene(baseUv, caOffset);
 
     if (u_bokeh <= 0.001) {
-        float outA = clamp(centerCol.a * barrelMask, 0.0, 1.0);
-        vec3 outRgb = (u_transparent == 1) ? centerCol.rgb : (centerCol.rgb * barrelMask);
+        float outA = (u_transparent == 1) ? clamp(centerCol.a * barrelMask, 0.0, 1.0) : 1.0;
+        vec3 outRgb = centerCol.rgb;
         if (u_transparent == 0) {
             float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
-            outRgb *= clamp(vig, 0.25, 1.0);
+            outRgb = mix(vec3(0.03, 0.04, 0.06), outRgb * clamp(vig, 0.25, 1.0), barrelMask);
         }
         gl_FragColor = vec4(outRgb, outA);
         return;
@@ -711,11 +711,11 @@ void main() {
     float gatherRadiusPx = gatherCoc * maxRadiusPx;
 
     if (gatherRadiusPx < 0.65) {
-        float outA = clamp(centerCol.a * barrelMask, 0.0, 1.0);
-        vec3 outRgb = (u_transparent == 1) ? centerCol.rgb : (centerCol.rgb * barrelMask);
+        float outA = (u_transparent == 1) ? clamp(centerCol.a * barrelMask, 0.0, 1.0) : 1.0;
+        vec3 outRgb = centerCol.rgb;
         if (u_transparent == 0) {
             float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
-            outRgb *= clamp(vig, 0.25, 1.0);
+            outRgb = mix(vec3(0.03, 0.04, 0.06), outRgb * clamp(vig, 0.25, 1.0), barrelMask);
         }
         gl_FragColor = vec4(outRgb, outA);
         return;
@@ -761,14 +761,16 @@ void main() {
         }
     }
 
-    float outAlpha = clamp((accAlpha / max(totalW, 0.0001)) * barrelMask, 0.0, 1.0);
+    float outAlpha = (u_transparent == 1)
+        ? clamp((accAlpha / max(totalW, 0.0001)) * barrelMask, 0.0, 1.0)
+        : 1.0;
     vec3 finalRgb = (u_transparent == 1)
         ? (accPremul / max(accAlpha, 0.0001))
-        : ((accPremul / max(totalW, 0.0001)) * barrelMask);
+        : (accPremul / max(totalW, 0.0001));
 
     if (u_transparent == 0) {
         float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
-        finalRgb *= clamp(vig, 0.25, 1.0);
+        finalRgb = mix(vec3(0.03, 0.04, 0.06), finalRgb * clamp(vig, 0.25, 1.0), barrelMask);
     }
 
     gl_FragColor = vec4(finalRgb, outAlpha);
@@ -806,7 +808,7 @@ class SceneObject:
             self.mannequin.scale = sum(self.scale_xyz) / 3.0
             self.mannequin.scale_xyz = self.scale_xyz
 
-    def clone(self, offset=(0.28, 0.0, 0.12)):
+    def clone(self, offset=(0.0, 0.0, 0.0)):
         import copy
         base_name = self.name.replace(" (Copia)", "").replace(" (Copy)", "")
         new_name = f"{base_name} (Copia)"
@@ -1341,7 +1343,7 @@ class Viewport3D(QOpenGLWidget):
                 st._clipboard_obj = st.objects[st.active_idx].clone(offset=(0.0, 0.0, 0.0))
                 return
             elif k == Qt.Key_V and getattr(st, "_clipboard_obj", None) is not None:
-                pasted = st._clipboard_obj.clone(offset=(0.28, 0.0, 0.12))
+                pasted = st._clipboard_obj.clone(offset=(0.0, 0.0, 0.0))
                 st.objects.append(pasted)
                 st.active_idx = len(st.objects) - 1
                 st.scene_changed.emit()
@@ -1482,8 +1484,12 @@ class Viewport3D(QOpenGLWidget):
         self.program.setUniformValue("u_color", QVector3D(*color))
         self.program.setUniformValue("u_alpha", float(alpha))
         vbo.bind()
-        self.program.setAttributeBuffer(pos_loc, 0x1406, 0, 3, stride)
-        self.program.setAttributeBuffer(norm_loc, 0x1406, 12, 3, stride)
+        if pos_loc >= 0:
+            self.program.enableAttributeArray(pos_loc)
+            self.program.setAttributeBuffer(pos_loc, 0x1406, 0, 3, stride)
+        if norm_loc >= 0:
+            self.program.enableAttributeArray(norm_loc)
+            self.program.setAttributeBuffer(norm_loc, 0x1406, 12, 3, stride)
         libgl.glDrawArrays(0x0004, 0, vcount)
         vbo.release()
 
@@ -1910,6 +1916,8 @@ class Viewport3D(QOpenGLWidget):
                 libgl.glViewport(0, 0, ctypes.c_int(ss_w), ctypes.c_int(ss_h))
                 render_w, render_h = ss_w, ss_h
             else:
+                libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(prev_fbo.value))
+                libgl.glViewport(0, 0, ctypes.c_int(w), ctypes.c_int(h))
                 use_post_fx = False
 
         if self.transparent_bg:
@@ -1955,6 +1963,10 @@ class Viewport3D(QOpenGLWidget):
         if uv_loc >= 0:
             self.program.disableAttributeArray(uv_loc)
         stride = 6 * 4
+        if pos_loc >= 0:
+            self.program.enableAttributeArray(pos_loc)
+        if norm_loc >= 0:
+            self.program.enableAttributeArray(norm_loc)
 
         if not self.transparent_bg:
             libgl.glLineWidth(1.0)
@@ -2356,12 +2368,163 @@ class Viewport3D(QOpenGLWidget):
         if self.program is None:
             self.initializeGL()
 
+        def _sample_grid_max(w_px, h_px):
+            px = (ctypes.c_ubyte * 4)()
+            mr = mg = mb = ma = 0
+            for fx in (0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9):
+                for fy in (0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9):
+                    sx = int(max(0, min(w_px - 1, w_px * fx)))
+                    sy = int(max(0, min(h_px - 1, h_px * fy)))
+                    libgl.glReadPixels(
+                        ctypes.c_int(sx), ctypes.c_int(sy),
+                        ctypes.c_int(1), ctypes.c_int(1),
+                        0x1908, 0x1401, px,
+                    )
+                    if int(px[0]) > mr: mr = int(px[0])
+                    if int(px[1]) > mg: mg = int(px[1])
+                    if int(px[2]) > mb: mb = int(px[2])
+                    if int(px[3]) > ma: ma = int(px[3])
+            return (mr, mg, mb, ma)
+
+        def _write_debug_log(text):
+            try:
+                cache_dir = os.path.expanduser("~/.cache")
+                os.makedirs(cache_dir, exist_ok=True)
+                with open(os.path.join(cache_dir, "k3d_export_debug.txt"), "w", encoding="utf-8") as df:
+                    df.write(text + "\n")
+            except Exception:
+                pass
+
         prev_trans = self.transparent_bg
         self.transparent_bg = True
+        cam = _GLOBAL_SCENE.cam()
+        will_post_fx = (
+            getattr(self, "post_program", None) is not None
+            and (
+                float(cam.get("fisheye", 0.0)) > 0.001
+                or float(cam.get("bokeh", 0.0)) > 0.001
+                or float(cam.get("chromatic_aberration", 0.0)) > 0.001
+            )
+        )
+
         try:
+            if will_post_fx:
+                out_fbo = ctypes.c_uint(0)
+                out_tex = ctypes.c_uint(0)
+                libgl.glGenFramebuffers(1, ctypes.byref(out_fbo))
+                libgl.glGenTextures(1, ctypes.byref(out_tex))
+                out_fbo_id = int(out_fbo.value)
+                out_tex_id = int(out_tex.value)
+                try:
+                    libgl.glActiveTexture(0x84C0)
+                    libgl.glBindTexture(0x0DE1, out_tex)
+                    libgl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
+                    libgl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
+                    libgl.glTexParameteri(0x0DE1, 0x2802, 0x812F)
+                    libgl.glTexParameteri(0x0DE1, 0x2803, 0x812F)
+                    libgl.glTexImage2D(
+                        0x0DE1, 0, 0x1908,
+                        ctypes.c_int(target_w), ctypes.c_int(target_h),
+                        0, 0x1908, 0x1401, None,
+                    )
+                    libgl.glBindTexture(0x0DE1, ctypes.c_uint(0))
+
+                    libgl.glBindFramebuffer(0x8D40, out_fbo)
+                    libgl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, out_tex, 0)
+                    for fn_name in ("glDrawBuffer", "glReadBuffer"):
+                        if hasattr(libgl, fn_name):
+                            try:
+                                getattr(libgl, fn_name)(0x8CE0)
+                            except Exception:
+                                pass
+                    out_st = int(libgl.glCheckFramebufferStatus(0x8D40))
+                    if out_st == 0x8CD5:
+                        libgl.glDisable(0x0C11)
+                        libgl.glDisable(0x0B90)
+                        libgl.glDisable(0x0B44)
+                        libgl.glDisable(0x0B71)
+                        libgl.glDisable(0x0BE2)
+                        libgl.glColorMask(1, 1, 1, 1)
+                        libgl.glDepthMask(1)
+                        libgl.glViewport(0, 0, ctypes.c_int(target_w), ctypes.c_int(target_h))
+                        # Limpiar errores previos antes del render
+                        for _ in range(8):
+                            if int(libgl.glGetError()) == 0:
+                                break
+
+                        self._render_scene(target_w, target_h)
+                        libgl.glFinish()
+                        err_after = int(libgl.glGetError())
+
+                        libgl.glBindFramebuffer(0x8D40, out_fbo)
+                        if hasattr(libgl, "glReadBuffer"):
+                            try:
+                                libgl.glReadBuffer(0x8CE0)
+                            except Exception:
+                                pass
+                        out_rgba = _sample_grid_max(target_w, target_h)
+
+                        libgl.glPixelStorei(0x0D05, 1)
+                        buf = (ctypes.c_ubyte * (target_w * target_h * 4))()
+                        libgl.glReadPixels(
+                            0, 0, ctypes.c_int(target_w), ctypes.c_int(target_h),
+                            0x1908, 0x1401, buf,
+                        )
+                        raw_b = bytes(buf)
+                        raw_max_a = max(raw_b[3::4]) if len(raw_b) >= 4 else 0
+                        raw_max_r = max(raw_b[0::4]) if len(raw_b) >= 4 else 0
+
+                        post_id = int(getattr(self, "_post_fbo", 0) or 0)
+                        post_sz = getattr(self, "_post_fbo_size", (0, 0))
+                        post_st = -1
+                        post_rgba = (-1, -1, -1, -1)
+                        if post_id:
+                            libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(post_id))
+                            post_st = int(libgl.glCheckFramebufferStatus(0x8D40))
+                            pw, ph = int(post_sz[0] or 0), int(post_sz[1] or 0)
+                            if pw > 0 and ph > 0:
+                                post_rgba = _sample_grid_max(pw, ph)
+                            libgl.glBindFramebuffer(0x8D40, out_fbo)
+
+                        cm = (ctypes.c_ubyte * 4)()
+                        libgl.glGetBooleanv(0x0C23, cm)
+                        vp_cur = (ctypes.c_int * 4)()
+                        libgl.glGetIntegerv(0x0BA2, vp_cur)
+                        pp_linked = self.post_program.isLinked() if self.post_program else False
+                        pp_log = self.post_program.log() if self.post_program else ""
+
+                        dbg_short = (
+                            f"raw_out out={out_fbo_id} st={hex(out_st)} err={hex(err_after)} "
+                            f"post={post_id} pst={hex(post_st) if post_st >= 0 else post_st} "
+                            f"psz={post_sz[0]}x{post_sz[1]} prgba={post_rgba} "
+                            f"orgba={out_rgba} rawA={raw_max_a} rawR={raw_max_r}"
+                        )
+                        dbg_full = (
+                            dbg_short
+                            + f"\ncam_fx=({cam.get('fisheye',0)}, {cam.get('bokeh',0)}, {cam.get('chromatic_aberration',0)})"
+                            + f" cmask={[int(x) for x in cm]} vp={[int(x) for x in vp_cur]}"
+                            + f" post_linked={pp_linked} post_log={pp_log!r}"
+                        )
+                        self._last_export_debug = dbg_short
+                        if raw_max_a == 0:
+                            _write_debug_log(dbg_full)
+
+                        q_raw = QImage(raw_b, target_w, target_h, target_w * 4, QImage.Format_RGBA8888)
+                        img = q_raw.mirrored(False, True).copy()
+                        return img
+                finally:
+                    libgl.glBindTexture(0x0DE1, ctypes.c_uint(0))
+                    libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(self.defaultFramebufferObject()))
+                    if out_fbo_id:
+                        libgl.glDeleteFramebuffers(1, (ctypes.c_uint * 1)(out_fbo_id))
+                    if out_tex_id:
+                        libgl.glDeleteTextures(1, (ctypes.c_uint * 1)(out_tex_id))
+                    libgl.glViewport(0, 0, ctypes.c_int(max(1, self.width())), ctypes.c_int(max(1, self.height())))
+
             fmt = QOpenGLFramebufferObjectFormat()
             fmt.setAttachment(QOpenGLFramebufferObject.CombinedDepthStencil)
-            fmt.setSamples(4)
+            if not will_post_fx:
+                fmt.setSamples(4)
             fbo = QOpenGLFramebufferObject(target_w, target_h, fmt)
             if not fbo.isValid():
                 fmt_plain = QOpenGLFramebufferObjectFormat()
@@ -2369,13 +2532,14 @@ class Viewport3D(QOpenGLWidget):
                 fbo = QOpenGLFramebufferObject(target_w, target_h, fmt_plain)
 
             if fbo.isValid() and fbo.bind():
-                libgl.glViewport(0, 0, target_w, target_h)
+                libgl.glViewport(0, 0, ctypes.c_int(target_w), ctypes.c_int(target_h))
                 self._render_scene(target_w, target_h)
+                libgl.glFinish()
                 img = fbo.toImage()
                 fbo.release()
                 del fbo
-                libgl.glBindFramebuffer(0x8D40, self.defaultFramebufferObject())
-                libgl.glViewport(0, 0, max(1, self.width()), max(1, self.height()))
+                libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(self.defaultFramebufferObject()))
+                libgl.glViewport(0, 0, ctypes.c_int(max(1, self.width())), ctypes.c_int(max(1, self.height())))
                 return img
         finally:
             self.transparent_bg = prev_trans
@@ -2388,7 +2552,6 @@ class Viewport3D(QOpenGLWidget):
         self.transparent_bg = False
         self.update()
         return img
-
     def mousePressEvent(self, event):
         if self.paused:
             return
@@ -3415,7 +3578,7 @@ class Studio3DWorkspace(QWidget):
         obj = self.current_obj()
         if obj is None:
             return
-        cloned = obj.clone(offset=(0.28, 0.0, 0.12))
+        cloned = obj.clone(offset=(0.0, 0.0, 0.0))
         st.objects.append(cloned)
         st.active_idx = len(st.objects) - 1
         st.scene_changed.emit()
@@ -3431,7 +3594,7 @@ class Studio3DWorkspace(QWidget):
         clip = getattr(st, "_clipboard_obj", None)
         if clip is None:
             return
-        pasted = clip.clone(offset=(0.28, 0.0, 0.12))
+        pasted = clip.clone(offset=(0.0, 0.0, 0.0))
         st.objects.append(pasted)
         st.active_idx = len(st.objects) - 1
         st.scene_changed.emit()
@@ -3799,6 +3962,15 @@ class Studio3DWorkspace(QWidget):
         bgra[1::4] = raw[1::4]
         bgra[2::4] = raw[0::4]
         bgra[3::4] = raw[3::4]
+
+        if not any(bgra[3::4]):
+            dbg = getattr(self.viewport, "_last_export_debug", "")
+            QMessageBox.warning(
+                self,
+                tr("win_title"),
+                f"El render salió transparente ({w}x{h}).\n{dbg}",
+            )
+            return
 
         layer = doc.createNode(tr("layer_ref_3d"), "paintlayer")
         doc.rootNode().addChildNode(layer, None)
