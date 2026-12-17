@@ -133,6 +133,10 @@ _STRINGS = {
         "lbl_objects": "Objetos:",
         "btn_lock_long": "🔒 Bloquear",
         "tip_lock": "Bloquear / Desbloquear objeto",
+        "btn_dup_long": "📋 Duplicar",
+        "tip_dup": "Duplicar objeto seleccionado (Ctrl+D / Ctrl+C y Ctrl+V)",
+        "act_copy": "📋 Copiar (Ctrl+C)",
+        "act_paste": "📌 Pegar (Ctrl+V)",
         "btn_vis_long": "👁 Ocultar",
         "tip_vis": "Ocultar / Mostrar objeto",
         "btn_del_long": "Borrar",
@@ -141,11 +145,11 @@ _STRINGS = {
         "lbl_pos": "Posición (X, Y, Z):",
         "lbl_rot": "Rotación (X, Y, Z):",
         "chk_prop_short": "Proporcional",
-        "chk_prop_long": "Escala proporcional",
+        "chk_prop_long": "Escala proporcional (desmarcar para ancho/alto/grosor)",
         "btn_reset_all": "Reset Todo",
-        "scl_x": "Esc X:",
-        "scl_y": "Esc Y:",
-        "scl_z": "Esc Z:",
+        "scl_x": "Ancho X:",
+        "scl_y": "Alto Y:",
+        "scl_z": "Grosor Z:",
         "tab_obj_short": "Objeto",
         "tab_obj_long": "Objeto/Escala",
         "btn_base_f": "Base Femenina",
@@ -177,6 +181,17 @@ _STRINGS = {
         "sl_light_int": "Intensidad:",
         "sl_ambient": "Ambiente:",
         "sl_fov": "Lente FOV:",
+        "lbl_cam_fx": "Óptica y Efectos de Cámara:",
+        "preset_cam_std": "35mm",
+        "preset_cam_bokeh": "Bokeh",
+        "preset_cam_8mm": "8mm Pez",
+        "preset_cam_16mm": "16mm",
+        "sl_fisheye": "Ojo de Pez:",
+        "sl_circle_frame": "Marco 8mm:",
+        "sl_bokeh": "Desenfoque:",
+        "sl_focus_dist": "Enfoque:",
+        "sl_chrom_ab": "Aberr. Crom.:",
+        "chk_autofocus": "Auto-Enfoque (Hueso/Objeto)",
         "chk_textures": "Mostrar texturas (.GLB)",
         "tab_cam_short": "Luz/Cám",
         "tab_cam_long": "Luz/Cámara",
@@ -267,6 +282,10 @@ _STRINGS = {
         "lbl_objects": "Objects:",
         "btn_lock_long": "🔒 Lock",
         "tip_lock": "Lock / Unlock object",
+        "btn_dup_long": "📋 Duplicate",
+        "tip_dup": "Duplicate selected object (Ctrl+D / Ctrl+C & Ctrl+V)",
+        "act_copy": "📋 Copy (Ctrl+C)",
+        "act_paste": "📌 Paste (Ctrl+V)",
         "btn_vis_long": "👁 Hide",
         "tip_vis": "Hide / Show object",
         "btn_del_long": "Delete",
@@ -275,11 +294,11 @@ _STRINGS = {
         "lbl_pos": "Position (X, Y, Z):",
         "lbl_rot": "Rotation (X, Y, Z):",
         "chk_prop_short": "Proportional",
-        "chk_prop_long": "Proportional scale",
+        "chk_prop_long": "Proportional scale (uncheck for width/height/depth)",
         "btn_reset_all": "Reset All",
-        "scl_x": "Scl X:",
-        "scl_y": "Scl Y:",
-        "scl_z": "Scl Z:",
+        "scl_x": "Width X:",
+        "scl_y": "Height Y:",
+        "scl_z": "Depth Z:",
         "tab_obj_short": "Object",
         "tab_obj_long": "Object/Scale",
         "btn_base_f": "Female Base",
@@ -311,6 +330,17 @@ _STRINGS = {
         "sl_light_int": "Intensity:",
         "sl_ambient": "Ambient:",
         "sl_fov": "Lens FOV:",
+        "lbl_cam_fx": "Camera Optics & Effects:",
+        "preset_cam_std": "35mm",
+        "preset_cam_bokeh": "Bokeh",
+        "preset_cam_8mm": "8mm Fish",
+        "preset_cam_16mm": "16mm",
+        "sl_fisheye": "Fisheye:",
+        "sl_circle_frame": "8mm Barrel:",
+        "sl_bokeh": "Depth Blur:",
+        "sl_focus_dist": "Focus Dist:",
+        "sl_chrom_ab": "Chrom. Aberr.:",
+        "chk_autofocus": "Auto-Focus (Bone/Object)",
         "chk_textures": "Show textures (.GLB)",
         "tab_cam_short": "Light/Cam",
         "tab_cam_long": "Light/Camera",
@@ -556,6 +586,196 @@ def build_grid_mesh():
     return data
 
 
+POST_VERTEX_SHADER = """
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+    v_uv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+"""
+
+POST_FRAGMENT_SHADER = """
+varying vec2 v_uv;
+uniform sampler2D u_color_tex;
+uniform sampler2D u_depth_tex;
+uniform vec2 u_resolution;
+uniform float u_aspect;
+uniform float u_near;
+uniform float u_far;
+uniform float u_fisheye;
+uniform float u_circle_frame;
+uniform float u_bokeh;
+uniform float u_focus_dist;
+uniform float u_ca;
+uniform int u_transparent;
+
+float linearizeDepth(float d) {
+    float z = d * 2.0 - 1.0;
+    return (2.0 * u_near * u_far) / max(0.0001, (u_far + u_near - z * (u_far - u_near)));
+}
+
+float computeCoc(float linD) {
+    float safeD = clamp(linD, 0.30, 22.0);
+    float diff = abs(safeD - u_focus_dist);
+    float denom = max(0.55, u_focus_dist * 0.70 + safeD * 0.30);
+    float rawCoc = diff / denom;
+    return smoothstep(0.07, 1.35, rawCoc);
+}
+
+vec2 mapFisheye(vec2 uv) {
+    if (u_fisheye <= 0.001) return uv;
+    vec2 p = (uv - 0.5) * 2.0;
+    p.x *= u_aspect;
+    float r = length(p);
+    if (r < 0.0001) return uv;
+    float thetaMax = mix(0.45, 1.24, clamp(u_fisheye / 1.5, 0.0, 1.0));
+    float theta = r * thetaMax;
+    float rRect = tan(min(theta, 1.44)) / tan(thetaMax);
+    vec2 mapped = (p / r) * rRect;
+    mapped.x /= u_aspect;
+    return mapped * 0.5 + 0.5;
+}
+
+vec4 sampleScene(vec2 uv, vec2 caOffset) {
+    vec2 uvc = clamp(uv, 0.001, 0.999);
+    if (u_ca <= 0.001) {
+        return texture2D(u_color_tex, uvc);
+    }
+    vec4 cR = texture2D(u_color_tex, clamp(uv + caOffset, 0.001, 0.999));
+    vec4 cG = texture2D(u_color_tex, uvc);
+    vec4 cB = texture2D(u_color_tex, clamp(uv - caOffset, 0.001, 0.999));
+    float a = max(cG.a, max(cR.a, cB.a));
+    return vec4(cR.r, cG.g, cB.b, a);
+}
+
+void main() {
+    vec2 centered = (v_uv - 0.5) * 2.0;
+    centered.x *= u_aspect;
+    float radial = length(centered);
+
+    vec2 baseUv = mapFisheye(v_uv);
+
+    float barrelMask = 1.0;
+    if (u_circle_frame > 0.01 && u_fisheye > 0.1) {
+        float edge = mix(1.65, 1.02, u_circle_frame);
+        barrelMask = 1.0 - smoothstep(edge - 0.10, edge + 0.03, radial);
+    }
+
+    if (baseUv.x < 0.0 || baseUv.x > 1.0 || baseUv.y < 0.0 || baseUv.y > 1.0 || barrelMask <= 0.001) {
+        if (u_transparent == 1) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+        } else {
+            gl_FragColor = vec4(0.03, 0.04, 0.06, 1.0);
+        }
+        return;
+    }
+
+    vec2 texel = 1.0 / max(vec2(1.0), u_resolution);
+    vec2 caOffset = (v_uv - 0.5) * u_ca * 0.016 * pow(radial, 1.35);
+
+    vec4 centerCol = sampleScene(baseUv, caOffset);
+
+    if (u_bokeh <= 0.001) {
+        float outA = clamp(centerCol.a * barrelMask, 0.0, 1.0);
+        vec3 outRgb = (u_transparent == 1) ? centerCol.rgb : (centerCol.rgb * barrelMask);
+        if (u_transparent == 0) {
+            float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
+            outRgb *= clamp(vig, 0.25, 1.0);
+        }
+        gl_FragColor = vec4(outRgb, outA);
+        return;
+    }
+
+    float centerLin = linearizeDepth(texture2D(u_depth_tex, baseUv).r);
+    float centerCoc = computeCoc(centerLin);
+
+    float resScale = clamp(min(u_resolution.x, u_resolution.y) / 720.0, 0.55, 1.55);
+    float bokehCurve = u_bokeh * (0.38 + 0.62 * u_bokeh);
+    float maxRadiusPx = bokehCurve * 20.0 * resScale;
+
+    float frontCoc = 0.0;
+    float preR = maxRadiusPx * 0.65;
+    mat2 pRot = mat2(0.70710678, 0.70710678, -0.70710678, 0.70710678);
+    vec2 pDir = vec2(1.0, 0.0);
+    for (int j = 0; j < 8; j++) {
+        vec2 nUv = clamp(baseUv + pDir * preR * texel, 0.001, 0.999);
+        float nLin = linearizeDepth(texture2D(u_depth_tex, nUv).r);
+        if (nLin < centerLin - 0.12) {
+            frontCoc = max(frontCoc, computeCoc(nLin));
+        }
+        pDir = pRot * pDir;
+    }
+
+    float gatherCoc = max(centerCoc, frontCoc);
+    float gatherRadiusPx = gatherCoc * maxRadiusPx;
+
+    if (gatherRadiusPx < 0.65) {
+        float outA = clamp(centerCol.a * barrelMask, 0.0, 1.0);
+        vec3 outRgb = (u_transparent == 1) ? centerCol.rgb : (centerCol.rgb * barrelMask);
+        if (u_transparent == 0) {
+            float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
+            outRgb *= clamp(vig, 0.25, 1.0);
+        }
+        gl_FragColor = vec4(outRgb, outA);
+        return;
+    }
+
+    float baseW = 1.0;
+    vec3 accPremul = (u_transparent == 1) ? (centerCol.rgb * centerCol.a * baseW) : (centerCol.rgb * baseW);
+    float accAlpha = (u_transparent == 1) ? (centerCol.a * baseW) : baseW;
+    float totalW = baseW;
+
+    mat2 rot = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888);
+    vec2 dir = vec2(1.0, 0.0);
+
+    for (int i = 0; i < 48; i++) {
+        float fi = (float(i) + 0.5) / 48.0;
+        float rNorm = sqrt(fi);
+        float sampleDistPx = rNorm * gatherRadiusPx;
+        vec2 off = dir * sampleDistPx * texel;
+        dir = rot * dir;
+
+        vec2 sUv = clamp(baseUv + off, 0.001, 0.999);
+        float sLin = linearizeDepth(texture2D(u_depth_tex, sUv).r);
+        float sCoc = computeCoc(sLin);
+
+        float isFront = step(sLin, centerLin - 0.10);
+        float effCoc = mix(min(centerCoc, sCoc), sCoc, isFront);
+        float effR = effCoc * maxRadiusPx;
+
+        float cover = 1.0 - smoothstep(max(0.0, effR - 2.2), effR + 2.2, sampleDistPx);
+        float gauss = exp(-2.4 * fi);
+        float w = cover * mix(gauss, 1.0, 0.22);
+
+        if (w > 0.001) {
+            vec4 sCol = sampleScene(sUv, caOffset);
+            if (u_transparent == 1) {
+                accPremul += sCol.rgb * sCol.a * w;
+                accAlpha += sCol.a * w;
+            } else {
+                accPremul += sCol.rgb * w;
+                accAlpha += w;
+            }
+            totalW += w;
+        }
+    }
+
+    float outAlpha = clamp((accAlpha / max(totalW, 0.0001)) * barrelMask, 0.0, 1.0);
+    vec3 finalRgb = (u_transparent == 1)
+        ? (accPremul / max(accAlpha, 0.0001))
+        : ((accPremul / max(totalW, 0.0001)) * barrelMask);
+
+    if (u_transparent == 0) {
+        float vig = 1.0 - smoothstep(0.65, 1.55, radial) * (0.26 + 0.24 * u_fisheye);
+        finalRgb *= clamp(vig, 0.25, 1.0);
+    }
+
+    gl_FragColor = vec4(finalRgb, outAlpha);
+}
+"""
+
+
 class SceneObject:
     def __init__(self, name, obj_type, prim_shape="box", interleaved_data=None, mannequin=None, color=(0.82, 0.85, 0.90), source_path=None, glb_model=None):
         self.name = name
@@ -572,7 +792,8 @@ class SceneObject:
         if mannequin is not None:
             self.pos = mannequin.pos
             self.rot = mannequin.rot
-            self.scale_xyz = [mannequin.scale, mannequin.scale, mannequin.scale]
+            self.scale_xyz = list(getattr(mannequin, "scale_xyz", [mannequin.scale, mannequin.scale, mannequin.scale]))
+            mannequin.scale_xyz = self.scale_xyz
         else:
             self.pos = [0.0, -0.85, 0.0] if obj_type == "primitive" else [0.0, 0.0, 0.0]
             self.rot = [0.0, 0.0, 0.0]
@@ -582,7 +803,50 @@ class SceneObject:
         if self.mannequin is not None:
             self.mannequin.pos = self.pos
             self.mannequin.rot = self.rot
-            self.mannequin.scale = self.scale_xyz[0]
+            self.mannequin.scale = sum(self.scale_xyz) / 3.0
+            self.mannequin.scale_xyz = self.scale_xyz
+
+    def clone(self, offset=(0.28, 0.0, 0.12)):
+        import copy
+        base_name = self.name.replace(" (Copia)", "").replace(" (Copy)", "")
+        new_name = f"{base_name} (Copia)"
+
+        new_mann = None
+        new_glb = None
+        new_data = list(self.pending_data) if self.pending_data is not None else None
+
+        if self.obj_type == "mannequin" and self.mannequin is not None:
+            new_mann = WoodenMannequin(preset=self.mannequin.preset)
+            new_mann.from_dict(self.mannequin.to_dict(), apply_morph=True)
+        elif self.obj_type == "glb" and self.glb_model is not None:
+            if self.source_path and os.path.isfile(self.source_path):
+                new_glb = load_glb_model(self.source_path)
+                if new_glb is not None and new_glb.is_rigged and self.glb_model.is_rigged:
+                    new_glb.pose_from_dict(self.glb_model.pose_to_dict())
+            if new_glb is None:
+                new_glb = copy.deepcopy(self.glb_model)
+
+        cloned = SceneObject(
+            name=new_name,
+            obj_type=self.obj_type,
+            prim_shape=self.prim_shape,
+            interleaved_data=new_data,
+            mannequin=new_mann,
+            color=tuple(self.color),
+            source_path=self.source_path,
+            glb_model=new_glb,
+        )
+        cloned.pos = [
+            float(self.pos[0]) + float(offset[0]),
+            float(self.pos[1]) + float(offset[1]),
+            float(self.pos[2]) + float(offset[2]),
+        ]
+        cloned.rot = [float(v) for v in self.rot]
+        cloned.scale_xyz = [float(v) for v in self.scale_xyz]
+        cloned.visible = bool(self.visible)
+        cloned.locked = False
+        cloned.sync_mannequin_transform()
+        return cloned
 
     def get_model_matrix(self):
         m = QMatrix4x4()
@@ -635,8 +899,16 @@ class SharedSceneState(QObject):
         self.show_gizmo = True
 
         self.cameras = [
-            {"rot_x": 15.0, "rot_y": -25.0, "pan_x": 0.0, "pan_y": -0.15, "zoom": -4.6, "fov": 40.0},
-            {"rot_x": 12.0, "rot_y": 42.0,  "pan_x": 0.0, "pan_y": -0.10, "zoom": -3.4, "fov": 36.0},
+            {
+                "rot_x": 15.0, "rot_y": -25.0, "pan_x": 0.0, "pan_y": -0.15, "zoom": -4.6, "fov": 40.0,
+                "fisheye": 0.0, "circle_frame": 0.0, "bokeh": 0.0, "focus_dist": 4.2,
+                "chromatic_aberration": 0.0, "auto_focus": True
+            },
+            {
+                "rot_x": 12.0, "rot_y": 42.0,  "pan_x": 0.0, "pan_y": -0.10, "zoom": -3.4, "fov": 36.0,
+                "fisheye": 0.0, "circle_frame": 0.0, "bokeh": 0.0, "focus_dist": 3.2,
+                "chromatic_aberration": 0.0, "auto_focus": True
+            },
         ]
         self.active_cam_idx = 0
 
@@ -1057,6 +1329,23 @@ class Viewport3D(QOpenGLWidget):
         if self.paused:
             return
         k = event.key()
+        if event.modifiers() & Qt.ControlModifier:
+            st = _GLOBAL_SCENE
+            if k == Qt.Key_D and (0 <= st.active_idx < len(st.objects)):
+                cloned = st.objects[st.active_idx].clone()
+                st.objects.append(cloned)
+                st.active_idx = len(st.objects) - 1
+                st.scene_changed.emit()
+                return
+            elif k == Qt.Key_C and (0 <= st.active_idx < len(st.objects)):
+                st._clipboard_obj = st.objects[st.active_idx].clone(offset=(0.0, 0.0, 0.0))
+                return
+            elif k == Qt.Key_V and getattr(st, "_clipboard_obj", None) is not None:
+                pasted = st._clipboard_obj.clone(offset=(0.28, 0.0, 0.12))
+                st.objects.append(pasted)
+                st.active_idx = len(st.objects) - 1
+                st.scene_changed.emit()
+                return
         if k == Qt.Key_R:
             self._begin_modal("rotate")
             return
@@ -1169,6 +1458,21 @@ class Viewport3D(QOpenGLWidget):
         grid_data = build_grid_mesh()
         self.vbo_grid, self.grid_vert_count = self._upload_raw_vbo(grid_data, 6)
 
+        self.post_program = QOpenGLShaderProgram(self)
+        self.post_program.addShaderFromSourceCode(QOpenGLShader.Vertex, POST_VERTEX_SHADER)
+        self.post_program.addShaderFromSourceCode(QOpenGLShader.Fragment, POST_FRAGMENT_SHADER)
+        self.post_program.link()
+
+        quad_verts = [
+            -1.0, -1.0,  1.0, -1.0,  1.0,  1.0,
+            -1.0, -1.0,  1.0,  1.0, -1.0,  1.0,
+        ]
+        self.vbo_quad, _ = self._upload_raw_vbo(quad_verts, 2)
+        self._post_fbo = 0
+        self._post_color_tex = 0
+        self._post_depth_tex = 0
+        self._post_fbo_size = (0, 0)
+
     def resizeGL(self, w, h):
         libgl.glViewport(0, 0, w, max(1, h))
 
@@ -1274,6 +1578,58 @@ class Viewport3D(QOpenGLWidget):
         sx = ((clip.x() / clip.w()) * 0.5 + 0.5) * w
         sy = (1.0 - ((clip.y() / clip.w()) * 0.5 + 0.5)) * h
         return (sx, sy)
+
+    def _unmap_fisheye_cursor(self, mx, my):
+        cam = _GLOBAL_SCENE.cam()
+        fisheye = float(cam.get("fisheye", 0.0))
+        if fisheye <= 0.001:
+            return float(mx), float(my)
+        w = float(max(1, self.width()))
+        h = float(max(1, self.height()))
+        aspect = w / h
+        u = float(mx) / w
+        v = 1.0 - (float(my) / h)
+        px = (u - 0.5) * 2.0 * aspect
+        py = (v - 0.5) * 2.0
+        r = math.hypot(px, py)
+        if r < 1e-5:
+            return float(mx), float(my)
+        t_norm = max(0.0, min(1.0, fisheye / 1.5))
+        theta_max = 0.45 + (1.24 - 0.45) * t_norm
+        theta = min(r * theta_max, 1.44)
+        r_rect = math.tan(theta) / math.tan(theta_max)
+        scale = r_rect / r
+        map_x = (px * scale) / aspect
+        map_y = py * scale
+        base_u = map_x * 0.5 + 0.5
+        base_v = map_y * 0.5 + 0.5
+        return base_u * w, (1.0 - base_v) * h
+
+    def _map_fisheye_screen_pt(self, rx, ry, w, h):
+        cam = _GLOBAL_SCENE.cam()
+        fisheye = float(cam.get("fisheye", 0.0))
+        if fisheye <= 0.001:
+            return (float(rx), float(ry))
+        w = float(max(1, w))
+        h = float(max(1, h))
+        aspect = w / h
+        base_u = float(rx) / w
+        base_v = 1.0 - (float(ry) / h)
+        mx = (base_u - 0.5) * 2.0 * aspect
+        my = (base_v - 0.5) * 2.0
+        r_rect = math.hypot(mx, my)
+        if r_rect < 1e-5:
+            return (float(rx), float(ry))
+        t_norm = max(0.0, min(1.0, fisheye / 1.5))
+        theta_max = 0.45 + (1.24 - 0.45) * t_norm
+        theta = math.atan(r_rect * math.tan(theta_max))
+        r = theta / theta_max
+        scale = r / r_rect
+        px = (mx * scale) / aspect
+        py = my * scale
+        u = px * 0.5 + 0.5
+        v = py * 0.5 + 0.5
+        return (u * w, (1.0 - v) * h)
 
     def _draw_3d_gizmo(self, gizmo_spec, vp, view, w, h, fov_deg, pos_loc, norm_loc, stride):
         self.gizmo_handles.clear()
@@ -1528,14 +1884,39 @@ class Viewport3D(QOpenGLWidget):
         st = _GLOBAL_SCENE
         cam = st.cam()
 
+        if self.program is None:
+            return
+
+        w = max(1, int(w))
+        h = max(1, int(h))
+        fisheye_amt = float(cam.get("fisheye", 0.0))
+        bokeh_amt = float(cam.get("bokeh", 0.0))
+        ca_amt = float(cam.get("chromatic_aberration", 0.0))
+        use_post_fx = (
+            getattr(self, "post_program", None) is not None
+            and (fisheye_amt > 0.001 or bokeh_amt > 0.001 or ca_amt > 0.001)
+        )
+
+        prev_fbo = ctypes.c_int(0)
+        libgl.glGetIntegerv(0x8CA6, ctypes.byref(prev_fbo))
+        render_w, render_h = w, h
+
+        if use_post_fx:
+            ss_scale = 1.4
+            ss_w = min(4096, max(2, int(round(w * ss_scale))))
+            ss_h = min(4096, max(2, int(round(h * ss_scale))))
+            if self._ensure_post_fbo(ss_w, ss_h):
+                libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(self._post_fbo))
+                libgl.glViewport(0, 0, ctypes.c_int(ss_w), ctypes.c_int(ss_h))
+                render_w, render_h = ss_w, ss_h
+            else:
+                use_post_fx = False
+
         if self.transparent_bg:
             libgl.glClearColor(0.0, 0.0, 0.0, 0.0)
         else:
             libgl.glClearColor(0.16, 0.18, 0.22, 1.0)
         libgl.glClear(0x00004000 | 0x00000100)
-
-        if self.program is None:
-            return
 
         self._prune_stale_gpu_resources()
         libgl.glEnable(0x0B71)
@@ -1830,6 +2211,136 @@ class Viewport3D(QOpenGLWidget):
 
         self.program.release()
 
+        if use_post_fx:
+            libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(prev_fbo.value))
+            libgl.glViewport(0, 0, ctypes.c_int(w), ctypes.c_int(h))
+            focus_dist = self._compute_autofocus_dist(st, view) if cam.get("auto_focus", True) else float(cam.get("focus_dist", 3.2))
+            if cam.get("auto_focus", True):
+                cam["focus_dist"] = focus_dist
+            self._run_camera_post_fx(w, h, render_w, render_h, cam, focus_dist)
+
+    def _ensure_post_fbo(self, w, h):
+        if getattr(self, "_post_fbo", 0) != 0 and getattr(self, "_post_fbo_size", (0, 0)) == (w, h):
+            return True
+
+        if getattr(self, "_post_fbo", 0) != 0:
+            arr_fbo = (ctypes.c_uint * 1)(self._post_fbo)
+            libgl.glDeleteFramebuffers(1, arr_fbo)
+            self._post_fbo = 0
+        old_texs = [t for t in (getattr(self, "_post_color_tex", 0), getattr(self, "_post_depth_tex", 0)) if t > 0]
+        if old_texs:
+            arr_tex = (ctypes.c_uint * len(old_texs))(*old_texs)
+            libgl.glDeleteTextures(len(old_texs), arr_tex)
+        self._post_color_tex = 0
+        self._post_depth_tex = 0
+
+        fbo_id = ctypes.c_uint(0)
+        libgl.glGenFramebuffers(1, ctypes.byref(fbo_id))
+        if int(fbo_id.value) == 0:
+            return False
+
+        tex_ids = (ctypes.c_uint * 2)()
+        libgl.glGenTextures(2, tex_ids)
+        ctex, dtex = int(tex_ids[0]), int(tex_ids[1])
+        if ctex == 0 or dtex == 0:
+            return False
+
+        # Textura de color RGBA8 con filtrado lineal
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(ctex))
+        libgl.glTexParameteri(0x0DE1, 0x2801, 0x2601)
+        libgl.glTexParameteri(0x0DE1, 0x2800, 0x2601)
+        libgl.glTexParameteri(0x0DE1, 0x2802, 0x812F)
+        libgl.glTexParameteri(0x0DE1, 0x2803, 0x812F)
+        libgl.glTexImage2D(0x0DE1, 0, 0x1908, ctypes.c_int(w), ctypes.c_int(h), 0, 0x1908, 0x1401, None)
+
+        # Textura de profundidad real 24-bit con NearestFilter
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(dtex))
+        libgl.glTexParameteri(0x0DE1, 0x2801, 0x2600)
+        libgl.glTexParameteri(0x0DE1, 0x2800, 0x2600)
+        libgl.glTexParameteri(0x0DE1, 0x2802, 0x812F)
+        libgl.glTexParameteri(0x0DE1, 0x2803, 0x812F)
+        libgl.glTexImage2D(0x0DE1, 0, 0x81A6, ctypes.c_int(w), ctypes.c_int(h), 0, 0x1902, 0x1405, None)
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(0))
+
+        libgl.glBindFramebuffer(0x8D40, fbo_id)
+        libgl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, ctypes.c_uint(ctex), 0)
+        libgl.glFramebufferTexture2D(0x8D40, 0x8D00, 0x0DE1, ctypes.c_uint(dtex), 0)
+        status = libgl.glCheckFramebufferStatus(0x8D40)
+        libgl.glBindFramebuffer(0x8D40, ctypes.c_uint(self.defaultFramebufferObject()))
+
+        if status != 0x8CD5:
+            return False
+
+        self._post_fbo = int(fbo_id.value)
+        self._post_color_tex = ctex
+        self._post_depth_tex = dtex
+        self._post_fbo_size = (w, h)
+        return True
+
+    def _compute_autofocus_dist(self, st, view_mat):
+        target_world = QVector3D(0.0, 0.85, 0.0)
+        if 0 <= st.active_idx < len(st.objects):
+            obj = st.objects[st.active_idx]
+            target_world = QVector3D(obj.pos[0], obj.pos[1], obj.pos[2])
+            if obj.obj_type == "mannequin" and obj.mannequin is not None:
+                jmats, _ = obj.mannequin.evaluate_skeleton()
+                j_id = st.selected_joint_id
+                if j_id in jmats:
+                    col = jmats[j_id].column(3)
+                    target_world = QVector3D(col.x(), col.y(), col.z())
+            elif obj.obj_type == "glb" and obj.glb_model is not None and obj.glb_model.is_rigged:
+                j_idx = obj.glb_model.selected_joint
+                if hasattr(obj.glb_model, "get_joint_world_pos"):
+                    jp = obj.glb_model.get_joint_world_pos(j_idx)
+                    if jp is not None:
+                        target_world = obj.get_model_matrix().map(jp)
+        v_pos = view_mat.map(target_world)
+        return max(0.25, min(12.0, float(v_pos.length())))
+
+    def _run_camera_post_fx(self, out_w, out_h, tex_w, tex_h, cam, focus_dist):
+        libgl.glDisable(0x0B71)
+        libgl.glDisable(0x0BE2)
+        if self.transparent_bg:
+            libgl.glClearColor(0.0, 0.0, 0.0, 0.0)
+        else:
+            libgl.glClearColor(0.03, 0.04, 0.06, 1.0)
+        libgl.glClear(0x00004000)
+
+        self.post_program.bind()
+        self.post_program.setUniformValue("u_resolution", float(tex_w), float(tex_h))
+        self.post_program.setUniformValue("u_aspect", float(out_w) / float(max(1, out_h)))
+        self.post_program.setUniformValue("u_near", 0.1)
+        self.post_program.setUniformValue("u_far", 150.0)
+        self.post_program.setUniformValue("u_fisheye", float(cam.get("fisheye", 0.0)))
+        self.post_program.setUniformValue("u_circle_frame", float(cam.get("circle_frame", 0.0)))
+        self.post_program.setUniformValue("u_bokeh", float(cam.get("bokeh", 0.0)))
+        self.post_program.setUniformValue("u_focus_dist", float(focus_dist))
+        self.post_program.setUniformValue("u_ca", float(cam.get("chromatic_aberration", 0.0)))
+        self.post_program.setUniformValue("u_transparent", 1 if self.transparent_bg else 0)
+
+        libgl.glActiveTexture(0x84C0)
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(self._post_color_tex))
+        self.post_program.setUniformValue("u_color_tex", 0)
+
+        libgl.glActiveTexture(0x84C1)
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(self._post_depth_tex))
+        self.post_program.setUniformValue("u_depth_tex", 1)
+
+        pos_loc = self.post_program.attributeLocation("a_pos")
+        self.vbo_quad.bind()
+        self.post_program.enableAttributeArray(pos_loc)
+        self.post_program.setAttributeBuffer(pos_loc, 0x1406, 0, 2, 8)
+        libgl.glDrawArrays(0x0004, 0, 6)
+        self.post_program.disableAttributeArray(pos_loc)
+        self.vbo_quad.release()
+
+        libgl.glActiveTexture(0x84C1)
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(0))
+        libgl.glActiveTexture(0x84C0)
+        libgl.glBindTexture(0x0DE1, ctypes.c_uint(0))
+        self.post_program.release()
+        libgl.glEnable(0x0B71)
+
     def paintGL(self):
         if self.paused:
             return
@@ -1896,7 +2407,7 @@ class Viewport3D(QOpenGLWidget):
         self.active_gizmo = None
 
         if (event.buttons() & Qt.LeftButton) and not (event.modifiers() & Qt.ShiftModifier):
-            mx, my = event.x(), event.y()
+            mx, my = self._unmap_fisheye_cursor(event.x(), event.y())
 
             best = None
             best_d = 12.0
@@ -1946,6 +2457,8 @@ class Viewport3D(QOpenGLWidget):
                         sp0 = self._project_world_to_screen(grab_pt, vp, w, h)
                         sp1 = self._project_world_to_screen(grab_pt + tang_3d * (gh["ring_radius"] * 0.25), vp, w, h)
                         if sp0 and sp1:
+                            sp0 = self._map_fisheye_screen_pt(sp0[0], sp0[1], w, h)
+                            sp1 = self._map_fisheye_screen_pt(sp1[0], sp1[1], w, h)
                             tx, ty = sp1[0] - sp0[0], sp1[1] - sp0[1]
                             tl = math.hypot(tx, ty)
                             t2d = (tx / tl, ty / tl) if tl > 1e-4 else (1.0, 0.0)
@@ -2010,7 +2523,7 @@ class Viewport3D(QOpenGLWidget):
         dy = event.y() - self.last_pos.y()
 
         if event.buttons() == Qt.NoButton and self.modal_mode is None:
-            mx, my = event.x(), event.y()
+            mx, my = self._unmap_fisheye_cursor(event.x(), event.y())
             over_other_joint = False
             for sx, sy, obj_idx, j_id in self.screen_joints:
                 if not self._is_currently_selected_joint(obj_idx, j_id) and math.hypot(mx - sx, my - sy) < 12.0:
@@ -2254,6 +2767,11 @@ class Studio3DWorkspace(QWidget):
         self.btn_lock.clicked.connect(self.toggle_lock_selected)
         layer_hdr.addWidget(self.btn_lock)
 
+        self.btn_dup = QPushButton("📋" if compact else tr("btn_dup_long"))
+        self.btn_dup.setToolTip(tr("tip_dup"))
+        self.btn_dup.clicked.connect(self.duplicate_selected_obj)
+        layer_hdr.addWidget(self.btn_dup)
+
         self.btn_vis = QPushButton("👁" if compact else tr("btn_vis_long"))
         self.btn_vis.setToolTip(tr("tip_vis"))
         self.btn_vis.clicked.connect(self.toggle_vis_selected)
@@ -2268,6 +2786,8 @@ class Studio3DWorkspace(QWidget):
         self.layer_list = QListWidget()
         self.layer_list.setMaximumHeight(54 if compact else 125)
         self.layer_list.currentRowChanged.connect(self.on_layer_row_changed)
+        self.layer_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.layer_list.customContextMenuRequested.connect(self._on_layer_context_menu)
         right_lay.addWidget(self.layer_list)
 
         self.tabs = QTabWidget()
@@ -2290,7 +2810,7 @@ class Studio3DWorkspace(QWidget):
 
         sc_hdr = QHBoxLayout()
         self.chk_prop = QCheckBox(tr("chk_prop_short") if compact else tr("chk_prop_long"))
-        self.chk_prop.setChecked(True)
+        self.chk_prop.setChecked(False)
         sc_hdr.addWidget(self.chk_prop)
         btn_rst_tr = QPushButton(tr("btn_reset_all"))
         btn_rst_tr.setMaximumWidth(78)
@@ -2409,7 +2929,33 @@ class Studio3DWorkspace(QWidget):
         self.sl_light_pitch = self._make_slider(cam_lay, tr("sl_light_pitch"), -70, 89, int(st.light_pitch), self.on_light_change)
         self.sl_light_int = self._make_slider(cam_lay, tr("sl_light_int"), 10, 160, int(st.light_intensity * 100), self.on_light_change)
         self.sl_ambient = self._make_slider(cam_lay, tr("sl_ambient"), 5, 85, int(st.ambient_light * 100), self.on_light_change)
-        self.sl_fov = self._make_slider(cam_lay, tr("sl_fov"), 15, 85, int(st.cam()["fov"]), self.on_fov_change)
+        self.sl_fov = self._make_slider(cam_lay, tr("sl_fov"), 15, 115, int(st.cam()["fov"]), self.on_fov_change)
+
+        cam_lay.addWidget(QLabel(tr("lbl_cam_fx")))
+        fx_preset_row = QHBoxLayout()
+        fx_preset_row.setSpacing(3)
+        for p_key, p_lbl in (
+            ("standard", tr("preset_cam_std")),
+            ("bokeh", tr("preset_cam_bokeh")),
+            ("fisheye8", tr("preset_cam_8mm")),
+            ("action16", tr("preset_cam_16mm")),
+        ):
+            b_fx = QPushButton(p_lbl)
+            b_fx.clicked.connect(lambda _, k=p_key: self.apply_camera_fx_preset(k))
+            fx_preset_row.addWidget(b_fx)
+        cam_lay.addLayout(fx_preset_row)
+
+        c0 = st.cam()
+        self.sl_fisheye = self._make_slider(cam_lay, tr("sl_fisheye"), 0, 150, int(round(c0.get("fisheye", 0.0) * 100)), self.on_cam_fx_change)
+        self.sl_circle_frame = self._make_slider(cam_lay, tr("sl_circle_frame"), 0, 100, int(round(c0.get("circle_frame", 0.0) * 100)), self.on_cam_fx_change)
+        self.sl_bokeh = self._make_slider(cam_lay, tr("sl_bokeh"), 0, 100, int(round(c0.get("bokeh", 0.0) * 100)), self.on_cam_fx_change)
+        self.sl_focus_dist = self._make_slider(cam_lay, tr("sl_focus_dist"), 25, 600, int(round(c0.get("focus_dist", 3.2) * 100)), self.on_focus_dist_change)
+        self.sl_chrom_ab = self._make_slider(cam_lay, tr("sl_chrom_ab"), 0, 100, int(round(c0.get("chromatic_aberration", 0.0) * 100)), self.on_cam_fx_change)
+
+        self.chk_autofocus = QCheckBox(tr("chk_autofocus"))
+        self.chk_autofocus.setChecked(bool(c0.get("auto_focus", True)))
+        self.chk_autofocus.toggled.connect(self.on_autofocus_toggled)
+        cam_lay.addWidget(self.chk_autofocus)
 
         self.chk_textures = QCheckBox(tr("chk_textures"))
         self.chk_textures.setChecked(st.show_textures)
@@ -2765,6 +3311,13 @@ class Studio3DWorkspace(QWidget):
         self.sl_light_int.setValue(int(st.light_intensity * 100))
         self.sl_ambient.setValue(int(st.ambient_light * 100))
         self.sl_fov.setValue(int(cam["fov"]))
+        if hasattr(self, "sl_fisheye"):
+            self.sl_fisheye.setValue(int(round(cam.get("fisheye", 0.0) * 100)))
+            self.sl_circle_frame.setValue(int(round(cam.get("circle_frame", 0.0) * 100)))
+            self.sl_bokeh.setValue(int(round(cam.get("bokeh", 0.0) * 100)))
+            self.sl_focus_dist.setValue(int(round(cam.get("focus_dist", 3.2) * 100)))
+            self.sl_chrom_ab.setValue(int(round(cam.get("chromatic_aberration", 0.0) * 100)))
+            self.chk_autofocus.setChecked(bool(cam.get("auto_focus", True)))
         self._sync_active_object_controls()
         self._populate_joint_combo()
 
@@ -2857,6 +3410,51 @@ class Studio3DWorkspace(QWidget):
         obj.visible = not obj.visible
         _GLOBAL_SCENE.scene_changed.emit()
 
+    def duplicate_selected_obj(self):
+        st = _GLOBAL_SCENE
+        obj = self.current_obj()
+        if obj is None:
+            return
+        cloned = obj.clone(offset=(0.28, 0.0, 0.12))
+        st.objects.append(cloned)
+        st.active_idx = len(st.objects) - 1
+        st.scene_changed.emit()
+
+    def copy_selected_obj(self):
+        obj = self.current_obj()
+        if obj is None:
+            return
+        _GLOBAL_SCENE._clipboard_obj = obj.clone(offset=(0.0, 0.0, 0.0))
+
+    def paste_copied_obj(self):
+        st = _GLOBAL_SCENE
+        clip = getattr(st, "_clipboard_obj", None)
+        if clip is None:
+            return
+        pasted = clip.clone(offset=(0.28, 0.0, 0.12))
+        st.objects.append(pasted)
+        st.active_idx = len(st.objects) - 1
+        st.scene_changed.emit()
+
+    def _on_layer_context_menu(self, pos):
+        from PyQt5.QtWidgets import QMenu
+        menu = QMenu(self)
+        act_dup = menu.addAction(tr("btn_dup_long") + " (Ctrl+D)")
+        act_cpy = menu.addAction(tr("act_copy"))
+        act_pst = menu.addAction(tr("act_paste"))
+        act_pst.setEnabled(getattr(_GLOBAL_SCENE, "_clipboard_obj", None) is not None)
+        menu.addSeparator()
+        act_del = menu.addAction("🗑 " + tr("btn_del_long"))
+        chosen = menu.exec_(self.layer_list.mapToGlobal(pos))
+        if chosen == act_dup:
+            self.duplicate_selected_obj()
+        elif chosen == act_cpy:
+            self.copy_selected_obj()
+        elif chosen == act_pst:
+            self.paste_copied_obj()
+        elif chosen == act_del:
+            self.delete_selected_obj()
+
     def delete_selected_obj(self):
         st = _GLOBAL_SCENE
         if 0 <= st.active_idx < len(st.objects):
@@ -2935,7 +3533,7 @@ class Studio3DWorkspace(QWidget):
         if obj is None or obj.locked:
             return
         factor = float(val)
-        if self.chk_prop.isChecked() or obj.obj_type == "mannequin":
+        if self.chk_prop.isChecked():
             obj.scale_xyz = [factor, factor, factor]
             self._updating_ui = True
             self._set_coord_control(self.ctrl_sx, factor)
@@ -3106,6 +3704,45 @@ class Studio3DWorkspace(QWidget):
         if self._updating_ui:
             return
         _GLOBAL_SCENE.cam()["fov"] = float(val)
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_cam_fx_change(self, _):
+        if self._updating_ui:
+            return
+        cam = _GLOBAL_SCENE.cam()
+        cam["fisheye"] = self.sl_fisheye.value() / 100.0
+        cam["circle_frame"] = self.sl_circle_frame.value() / 100.0
+        cam["bokeh"] = self.sl_bokeh.value() / 100.0
+        cam["chromatic_aberration"] = self.sl_chrom_ab.value() / 100.0
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_focus_dist_change(self, val):
+        if self._updating_ui:
+            return
+        cam = _GLOBAL_SCENE.cam()
+        cam["auto_focus"] = False
+        cam["focus_dist"] = val / 100.0
+        self._updating_ui = True
+        self.chk_autofocus.setChecked(False)
+        self._updating_ui = False
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_autofocus_toggled(self, checked):
+        if self._updating_ui:
+            return
+        _GLOBAL_SCENE.cam()["auto_focus"] = bool(checked)
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def apply_camera_fx_preset(self, preset_key):
+        cam = _GLOBAL_SCENE.cam()
+        if preset_key == "standard":
+            cam.update({"fov": 40.0, "fisheye": 0.0, "circle_frame": 0.0, "bokeh": 0.0, "chromatic_aberration": 0.0})
+        elif preset_key == "bokeh":
+            cam.update({"fov": 42.0, "fisheye": 0.04, "circle_frame": 0.0, "bokeh": 0.75, "chromatic_aberration": 0.12, "auto_focus": True})
+        elif preset_key == "fisheye8":
+            cam.update({"fov": 80.0, "fisheye": 1.25, "circle_frame": 0.78, "bokeh": 0.58, "chromatic_aberration": 0.40, "auto_focus": True})
+        elif preset_key == "action16":
+            cam.update({"fov": 88.0, "fisheye": 0.58, "circle_frame": 0.0, "bokeh": 0.30, "chromatic_aberration": 0.22, "auto_focus": True})
         _GLOBAL_SCENE.scene_changed.emit()
 
     def send_to_canvas(self):

@@ -249,6 +249,7 @@ class WoodenMannequin:
         self.pos = [0.0, 0.0, 0.0]
         self.rot = [0.0, 0.0, 0.0]
         self.scale = 1.0
+        self.scale_xyz = [1.0, 1.0, 1.0]
 
         self.height = 1.00
         self.shoulders = 0.88
@@ -302,6 +303,7 @@ class WoodenMannequin:
             "bulk": float(self.bulk),
             "thigh_bulk": float(self.thigh_bulk),
             "shin_bulk": float(self.shin_bulk),
+            "scale_xyz": [float(v) for v in getattr(self, "scale_xyz", [self.scale, self.scale, self.scale])],
             "joint_rot": {k: [float(a) for a in v] for k, v in self.joint_rot.items()},
         }
 
@@ -316,6 +318,10 @@ class WoodenMannequin:
         self.bulk = float(data.get("bulk", self.bulk))
         self.thigh_bulk = float(data.get("thigh_bulk", self.thigh_bulk))
         self.shin_bulk = float(data.get("shin_bulk", self.shin_bulk))
+        sxyz = data.get("scale_xyz")
+        if isinstance(sxyz, (list, tuple)) and len(sxyz) >= 3:
+            self.scale_xyz = [float(sxyz[0]), float(sxyz[1]), float(sxyz[2])]
+            self.scale = sum(self.scale_xyz) / 3.0
         jrot = data.get("joint_rot", {})
         for j_id in self.joint_rot:
             if j_id in jrot and len(jrot[j_id]) >= 3:
@@ -611,7 +617,8 @@ class WoodenMannequin:
         root_m.rotate(self.rot[0], 1.0, 0.0, 0.0)
         root_m.rotate(self.rot[1], 0.0, 1.0, 0.0)
         root_m.rotate(self.rot[2], 0.0, 0.0, 1.0)
-        root_m.scale(self.scale)
+        sxyz = getattr(self, "scale_xyz", [self.scale, self.scale, self.scale])
+        root_m.scale(float(sxyz[0]), float(sxyz[1]), float(sxyz[2]))
 
         jmats = {}
         for j_id, _, parent_id in JOINTS_ORDER:
@@ -655,7 +662,9 @@ class WoodenMannequin:
         joints_vis = []
         for j_id, _, _ in JOINTS_ORDER:
             m = jmats[j_id]
+            sxyz = getattr(self, "scale_xyz", [self.scale, self.scale, self.scale])
+            avg_s = (float(sxyz[0]) + float(sxyz[1]) + float(sxyz[2])) / 3.0
             wp = QVector3D(m.column(3).x(), m.column(3).y(), m.column(3).z())
-            joints_vis.append((j_id, wp, joint_radii[j_id] * self.scale))
+            joints_vis.append((j_id, wp, joint_radii[j_id] * avg_s))
 
         return jmats, joints_vis
