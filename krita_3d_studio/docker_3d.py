@@ -1281,11 +1281,11 @@ class Viewport3D(QOpenGLWidget):
                 j_idx = obj.glb_model.selected_joint
                 rot = obj.glb_model.joint_rot[j_idx]
                 if ax_idx is not None:
-                    rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + step))
+                    obj.glb_model.rotate_joint_local(j_idx, ax_idx, step)
                 else:
                     rot[0] = max(-360.0, min(360.0, rot[0] + dy * 0.75))
                     rot[1] = max(-360.0, min(360.0, rot[1] + dx * 0.75))
-                obj.glb_model.mark_pose_dirty()
+                    obj.glb_model.mark_pose_dirty()
                 self.joint_dragged.emit()
             elif self.modal_target == "mannequin_bone" and obj.mannequin is not None:
                 rot = obj.mannequin.joint_rot[st.selected_joint_id]
@@ -1305,12 +1305,33 @@ class Viewport3D(QOpenGLWidget):
                 self.transform_updated.emit()
 
         elif self.modal_mode == "grab":
-            step = (dx - dy) * 0.008
+            cam = st.cam()
+            view = QMatrix4x4()
+            view.rotate(cam["rot_x"], 1.0, 0.0, 0.0)
+            view.rotate(cam["rot_y"], 0.0, 1.0, 0.0)
+            cam_right = QVector3D(view.row(0).x(), view.row(0).y(), view.row(0).z()).normalized()
+            cam_up = QVector3D(view.row(1).x(), view.row(1).y(), view.row(1).z()).normalized()
+            cam_fwd = QVector3D(-view.row(2).x(), -view.row(2).y(), -view.row(2).z()).normalized()
+
+            def _axis_drag_step(ax_vec):
+                sx = QVector3D.dotProduct(ax_vec, cam_right)
+                sy = -QVector3D.dotProduct(ax_vec, cam_up)
+                sl = math.hypot(sx, sy)
+                if sl < 0.35:
+                    dot_fwd = QVector3D.dotProduct(ax_vec, cam_fwd)
+                    sign_y = -1.0 if dot_fwd >= 0.0 else 1.0
+                    return (dy * sign_y) * 0.008
+                return (dx * (sx / sl) + dy * (sy / sl)) * 0.008
+
             if self.modal_target == "glb_bone" and obj.glb_model is not None:
                 j_idx = obj.glb_model.selected_joint
                 poff = obj.glb_model.joint_pos_offset[j_idx]
                 if ax_idx is not None:
-                    poff[ax_idx] = max(-2.0, min(2.0, poff[ax_idx] + step))
+                    _, _, m_axes_n = obj.glb_model.get_joint_norm_basis(j_idx)
+                    raw_vec = obj.get_model_matrix().mapVector(QVector3D(*m_axes_n[ax_idx]))
+                    sc_axis = max(0.05, raw_vec.length())
+                    ax_vec = raw_vec.normalized() if raw_vec.length() > 1e-6 else QVector3D(0.0, 0.0, 1.0)
+                    obj.glb_model.translate_joint_along_local_axis(j_idx, ax_idx, _axis_drag_step(ax_vec) / sc_axis)
                 else:
                     poff[0] = max(-2.0, min(2.0, poff[0] + dx * 0.008))
                     poff[1] = max(-2.0, min(2.0, poff[1] - dy * 0.008))
@@ -1318,7 +1339,12 @@ class Viewport3D(QOpenGLWidget):
                 self.joint_dragged.emit()
             elif self.modal_target == "object":
                 if ax_idx is not None:
-                    obj.pos[ax_idx] = max(-5.0, min(5.0, obj.pos[ax_idx] + step))
+                    world_axes = (
+                        QVector3D(1.0, 0.0, 0.0),
+                        QVector3D(0.0, 1.0, 0.0),
+                        QVector3D(0.0, 0.0, 1.0),
+                    )
+                    obj.pos[ax_idx] = max(-5.0, min(5.0, obj.pos[ax_idx] + _axis_drag_step(world_axes[ax_idx])))
                 else:
                     obj.pos[0] = max(-5.0, min(5.0, obj.pos[0] + dx * 0.008))
                     obj.pos[1] = max(-5.0, min(5.0, obj.pos[1] - dy * 0.008))
@@ -1846,11 +1872,9 @@ class Viewport3D(QOpenGLWidget):
             if target == "glb_bone" and obj.glb_model is not None:
                 j_idx = obj.glb_model.selected_joint
                 if j_idx in obj.glb_model.joint_rot:
-                    rot = obj.glb_model.joint_rot[j_idx]
-                    rot[ax_idx] = max(-360.0, min(360.0, rot[ax_idx] + delta_deg))
-                    obj.glb_model.mark_pose_dirty()
+                    obj.glb_model.rotate_joint_local(j_idx, ax_idx, delta_deg)
                     self.joint_dragged.emit()
-                    st.hud_changed.emit(tr("hud_rot_bone", ax_lbl, rot[ax_idx]))
+                    st.hud_changed.emit(tr("hud_rot_bone", ax_lbl, obj.glb_model.joint_rot[j_idx][ax_idx]))
             elif target == "mannequin_bone" and obj.mannequin is not None:
                 j_id = st.selected_joint_id
                 rot = obj.mannequin.joint_rot[j_id]
@@ -1872,12 +1896,11 @@ class Viewport3D(QOpenGLWidget):
             if target == "glb_bone" and obj.glb_model is not None:
                 j_idx = obj.glb_model.selected_joint
                 if j_idx in obj.glb_model.joint_pos_offset:
-                    avg_sc = max(0.05, (abs(obj.scale_xyz[0]) + abs(obj.scale_xyz[1]) + abs(obj.scale_xyz[2])) / 3.0)
-                    poff = obj.glb_model.joint_pos_offset[j_idx]
-                    poff[ax_idx] = max(-2.0, min(2.0, poff[ax_idx] + delta_world / avg_sc))
-                    obj.glb_model.mark_pose_dirty()
+                    _, _, m_axes_n = obj.glb_model.get_joint_norm_basis(j_idx)
+                    sc_axis = max(0.05, obj.get_model_matrix().mapVector(QVector3D(*m_axes_n[ax_idx])).length())
+                    obj.glb_model.translate_joint_along_local_axis(j_idx, ax_idx, delta_world / sc_axis)
                     self.joint_dragged.emit()
-                    st.hud_changed.emit(tr("hud_mov_bone", ax_lbl, poff[ax_idx]))
+                    st.hud_changed.emit(tr("hud_mov_bone", ax_lbl, obj.glb_model.joint_pos_offset[j_idx][ax_idx]))
             elif target == "object":
                 obj.pos[ax_idx] = max(-5.0, min(5.0, obj.pos[ax_idx] + delta_world))
                 obj.sync_mannequin_transform()
@@ -2640,16 +2663,41 @@ class Viewport3D(QOpenGLWidget):
                             "deg_per_px": deg_per_px,
                         }
                     else:
-                        ax, ay = gh["p0_2d"]
-                        bx, by = gh["p1_2d"]
-                        vx, vy = bx - ax, by - ay
-                        vl = math.hypot(vx, vy)
-                        if vl > 1e-4:
-                            dir_2d = (vx / vl, vy / vl)
-                            units_per_px = gh["arrow_len"] / vl
+                        d_vec = gh["axis_vec"].normalized()
+                        step_w = max(0.05, gh["arrow_len"])
+                        p0_3d = gh["center"]
+                        p1_3d = p0_3d + d_vec * step_w
+                        sp0 = self._project_world_to_screen(p0_3d, vp, w, h)
+                        sp1 = self._project_world_to_screen(p1_3d, vp, w, h)
+                        if sp0 is not None and sp1 is not None:
+                            vx, vy = sp1[0] - sp0[0], sp1[1] - sp0[1]
+                            vl = math.hypot(vx, vy)
                         else:
-                            dir_2d = (1.0, 0.0)
-                            units_per_px = 0.01
+                            vx, vy, vl = 0.0, 0.0, 0.0
+
+                        cam_space = view * QVector4D(p0_3d.x(), p0_3d.y(), p0_3d.z(), 1.0)
+                        depth = max(0.35, -cam_space.z())
+                        tan_half = math.tan(math.radians(cam["fov"] * 0.5))
+                        px_per_unit = h / max(1e-4, 2.0 * depth * tan_half)
+                        cam_right = QVector3D(view.row(0).x(), view.row(0).y(), view.row(0).z()).normalized()
+                        cam_up = QVector3D(view.row(1).x(), view.row(1).y(), view.row(1).z()).normalized()
+                        cam_fwd = QVector3D(-view.row(2).x(), -view.row(2).y(), -view.row(2).z()).normalized()
+                        dot_fwd = QVector3D.dotProduct(d_vec, cam_fwd)
+
+                        if abs(dot_fwd) > 0.88:
+                            sign_y = -1.0 if dot_fwd >= 0.0 else 1.0
+                            dir_2d = (0.0, sign_y)
+                            units_per_px = 1.0 / max(20.0, px_per_unit * 0.65)
+                        elif vl >= 4.0:
+                            dir_2d = (vx / vl, vy / vl)
+                            max_upp = 2.5 / max(10.0, px_per_unit)
+                            units_per_px = min(step_w / vl, max_upp)
+                        else:
+                            sx = QVector3D.dotProduct(d_vec, cam_right)
+                            sy = -QVector3D.dotProduct(d_vec, cam_up)
+                            sl = math.hypot(sx, sy)
+                            dir_2d = (sx / sl, sy / sl) if sl > 1e-4 else (0.0, -1.0)
+                            units_per_px = 1.0 / max(20.0, px_per_unit)
 
                         self.active_gizmo = {
                             "id": gh["id"],

@@ -75,6 +75,73 @@ def _euler_matrix(rx_deg, ry_deg, rz_deg):
     ]
 
 
+def _axis_rot_matrix(ax_idx, deg):
+    rad = math.radians(deg)
+    c, s = math.cos(rad), math.sin(rad)
+    if ax_idx == 0:
+        return [
+            1.0, 0.0, 0.0, 0.0,
+            0.0,   c,   s, 0.0,
+            0.0,  -s,   c, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ]
+    if ax_idx == 1:
+        return [
+              c, 0.0,  -s, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+              s, 0.0,   c, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ]
+    return [
+          c,   s, 0.0, 0.0,
+         -s,   c, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]
+
+
+def _matrix_to_euler_xyz(m):
+    sy = max(-1.0, min(1.0, m[8]))
+    ry = math.asin(sy)
+    if abs(sy) < 0.999999:
+        rx = math.atan2(-m[9], m[10])
+        rz = math.atan2(-m[4], m[0])
+    else:
+        rz = 0.0
+        if sy > 0.0:
+            rx = math.atan2(m[1], m[5])
+        else:
+            rx = math.atan2(-m[1], m[5])
+    return math.degrees(rx), math.degrees(ry), math.degrees(rz)
+
+
+def _inv3x3_mul_vec(m, vx, vy, vz):
+    c0x, c0y, c0z = m[0], m[1], m[2]
+    c1x, c1y, c1z = m[4], m[5], m[6]
+    c2x, c2y, c2z = m[8], m[9], m[10]
+
+    x12 = c1y * c2z - c1z * c2y
+    y12 = c1z * c2x - c1x * c2z
+    z12 = c1x * c2y - c1y * c2x
+    det = c0x * x12 + c0y * y12 + c0z * z12
+    if abs(det) < 1e-12:
+        return vx, vy, vz
+
+    rx = (vx * x12 + vy * y12 + vz * z12) / det
+
+    xv2 = vy * c2z - vz * c2y
+    yv2 = vz * c2x - vx * c2z
+    zv2 = vx * c2y - vy * c2x
+    ry = (c0x * xv2 + c0y * yv2 + c0z * zv2) / det
+
+    x1v = c1y * vz - c1z * vy
+    y1v = c1z * vx - c1x * vz
+    z1v = c1x * vy - c1y * vx
+    rz = (c0x * x1v + c0y * y1v + c0z * z1v) / det
+
+    return rx, ry, rz
+
+
 def _node_local_matrix(node):
     if "matrix" in node and len(node["matrix"]) == 16:
         return [float(v) for v in node["matrix"]]
@@ -646,18 +713,43 @@ class GlbModel:
             _norm_vec(wm[8], wm[9], wm[10], (0.0, 0.0, 1.0)),
         )
 
+        move_axes = rot_axes
+        return pos, rot_axes, move_axes
+
+    def rotate_joint_local(self, j_idx, ax_idx, delta_deg):
+        if j_idx not in self.joint_rot:
+            return
+        cur = self.joint_rot[j_idx]
+        r_cur = _euler_matrix(cur[0], cur[1], cur[2])
+        r_new = _mat_mul(r_cur, _axis_rot_matrix(ax_idx, delta_deg))
+        rx, ry, rz = _matrix_to_euler_xyz(r_new)
+        cur[0], cur[1], cur[2] = rx, ry, rz
+        self.mark_pose_dirty()
+
+    def translate_joint_along_local_axis(self, j_idx, ax_idx, dist_norm):
+        if j_idx not in self.joint_pos_offset:
+            return
+        world_mats = self._evaluate_world_matrices()
+        if not (0 <= j_idx < len(world_mats)):
+            return
+        wm = world_mats[j_idx]
+        axes = (
+            _norm_vec(wm[0], wm[1], wm[2], (1.0, 0.0, 0.0)),
+            _norm_vec(wm[4], wm[5], wm[6], (0.0, 1.0, 0.0)),
+            _norm_vec(wm[8], wm[9], wm[10], (0.0, 0.0, 1.0)),
+        )
+        ax = axes[ax_idx]
+        vx, vy, vz = ax[0] * dist_norm, ax[1] * dist_norm, ax[2] * dist_norm
         pid = self.nodes_parent[j_idx] if 0 <= j_idx < len(self.nodes_parent) else -1
         if pid is not None and 0 <= pid < len(world_mats):
-            pwm = world_mats[pid]
-            move_axes = (
-                _norm_vec(pwm[0], pwm[1], pwm[2], (1.0, 0.0, 0.0)),
-                _norm_vec(pwm[4], pwm[5], pwm[6], (0.0, 1.0, 0.0)),
-                _norm_vec(pwm[8], pwm[9], pwm[10], (0.0, 0.0, 1.0)),
-            )
+            dx, dy, dz = _inv3x3_mul_vec(world_mats[pid], vx, vy, vz)
         else:
-            move_axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-
-        return pos, rot_axes, move_axes
+            dx, dy, dz = vx, vy, vz
+        poff = self.joint_pos_offset[j_idx]
+        poff[0] = max(-2.0, min(2.0, poff[0] + dx))
+        poff[1] = max(-2.0, min(2.0, poff[1] + dy))
+        poff[2] = max(-2.0, min(2.0, poff[2] + dz))
+        self.mark_pose_dirty()
 
     def get_joint_positions(self, include_detail=False):
         if not self.is_rigged:
