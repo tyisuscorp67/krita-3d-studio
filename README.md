@@ -1,6 +1,10 @@
 # Krita 3D Studio
 *by: tyisuscorp*
 
+<p align="center">
+  <img src="docs/preview.png" alt="Krita 3D Studio Preview" width="100%">
+</p>
+
 An advanced 3D viewport docker and floating studio window for Krita featuring procedural articulated wooden mannequins, `.OBJ` and rigged `.GLB` character support (including skeletal skinning and Shape Keys/morph targets), 3D transform gizmos, a dedicated **3-camera system with Head POV**, real-time optical lens FX, pose/scene management, and transparent HD canvas rendering.
 
 ---
