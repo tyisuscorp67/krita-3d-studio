@@ -10,7 +10,7 @@ from PyQt5.QtGui import (
     QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat, QPainter
 )
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QToolButton, QMenu,
     QSlider, QLabel, QOpenGLWidget, QFileDialog,
     QComboBox, QTabWidget, QListWidget, QScrollArea, QSplitter, QFrame,
     QCheckBox, QDialog, QMessageBox, QDoubleSpinBox
@@ -128,6 +128,17 @@ _STRINGS = {
         "cam1_long": "Cám 1",
         "cam2_short": "C2",
         "cam2_long": "Cám 2",
+        "cam3_short": "POV",
+        "cam3_long": "Cám 3 (POV)",
+        "btn_add_menu": "+ Añadir",
+        "menu_sec_chars": "Personajes",
+        "menu_sec_prims": "Primitivas",
+        "btn_doll_f_menu": "Muñeco Femenino",
+        "btn_doll_m_menu": "Muñeco Masculino",
+        "btn_base_glb_menu": "Muñeco Base (.GLB)",
+        "btn_import_menu": "Importar .OBJ / .GLB...",
+        "btn_save_icon": "💾 Escena",
+        "btn_load_icon": "📂 Cargar",
         "hud_bar_init": "Anillos: Rotar • Flechas: Mover",
         "tip_gizmo": "Mostrar/Ocultar manipulador 3D",
         "pause_msg": "Visor en pausa mientras 'Ventana Grande' está abierta.\nCierra la ventana grande para reanudar aquí.",
@@ -184,6 +195,17 @@ _STRINGS = {
         "btn_tab_c1_long": "Cámara 1 (Encuadre)",
         "btn_tab_c2_short": "Cámara 2",
         "btn_tab_c2_long": "Cámara 2 (Libre)",
+        "btn_tab_c3_short": "Cám 3 (POV)",
+        "btn_tab_c3_long": "Cámara 3 (POV)",
+        "lbl_pov_section": "Cámara 3 — POV de Cabeza",
+        "chk_pov_hide_head": "Ocultar cabeza en POV",
+        "lbl_pov_joint": "Hueso POV:",
+        "sl_pov_fwd": "POV Adelante",
+        "sl_pov_up": "POV Altura",
+        "btn_pov_use_active": "Usar personaje activo",
+        "btn_pov_reset_look": "Centrar mirada",
+        "hud_pov_active": "Cám 3 POV: {0} ({1}) | Arrastra: Mirar • Rueda: FOV",
+        "warn_pov_no_char": "Añade o selecciona un maniquí o un .GLB con esqueleto para la Cámara 3 (POV).",
         "sl_light_yaw": "Giro Luz:",
         "sl_light_pitch": "Altura Luz:",
         "sl_light_int": "Intensidad:",
@@ -285,6 +307,17 @@ _STRINGS = {
         "cam1_long": "Cam 1",
         "cam2_short": "C2",
         "cam2_long": "Cam 2",
+        "cam3_short": "POV",
+        "cam3_long": "Cam 3 (POV)",
+        "btn_add_menu": "+ Add",
+        "menu_sec_chars": "Characters",
+        "menu_sec_prims": "Primitives",
+        "btn_doll_f_menu": "Female Mannequin",
+        "btn_doll_m_menu": "Male Mannequin",
+        "btn_base_glb_menu": "Base Mannequin (.GLB)",
+        "btn_import_menu": "Import .OBJ / .GLB...",
+        "btn_save_icon": "💾 Scene",
+        "btn_load_icon": "📂 Load",
         "hud_bar_init": "Rings: Rotate • Arrows: Move",
         "tip_gizmo": "Show/Hide 3D manipulator",
         "pause_msg": "Viewport paused while 'Large Window' is open.\nClose the large window to resume here.",
@@ -341,6 +374,17 @@ _STRINGS = {
         "btn_tab_c1_long": "Camera 1 (Frame)",
         "btn_tab_c2_short": "Camera 2",
         "btn_tab_c2_long": "Camera 2 (Free)",
+        "btn_tab_c3_short": "Cam 3 (POV)",
+        "btn_tab_c3_long": "Camera 3 (POV)",
+        "lbl_pov_section": "Camera 3 — Head POV",
+        "chk_pov_hide_head": "Hide head in POV",
+        "lbl_pov_joint": "POV Bone:",
+        "sl_pov_fwd": "POV Forward",
+        "sl_pov_up": "POV Height",
+        "btn_pov_use_active": "Use active character",
+        "btn_pov_reset_look": "Center look",
+        "hud_pov_active": "Cam 3 POV: {0} ({1}) | Drag: Look • Wheel: FOV",
+        "warn_pov_no_char": "Add or select a mannequin or rigged .GLB for Camera 3 (POV).",
         "sl_light_yaw": "Light Yaw:",
         "sl_light_pitch": "Light Pitch:",
         "sl_light_int": "Intensity:",
@@ -798,6 +842,30 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(PLUGIN_DIR, "assets")
 DEFAULT_GLB_PATH = os.path.join(ASSETS_DIR, "base_character.glb")
 
+
+def _list_asset_glbs():
+    if not os.path.isdir(ASSETS_DIR):
+        return []
+    items = []
+    try:
+        for fname in sorted(os.listdir(ASSETS_DIR), key=lambda s: s.lower()):
+            fpath = os.path.join(ASSETS_DIR, fname)
+            if os.path.isfile(fpath) and fname.lower().endswith((".glb", ".gltf")):
+                items.append((fname, fpath))
+    except Exception:
+        pass
+    items.sort(key=lambda x: (0 if x[0].lower() == "base_character.glb" else 1, x[0].lower()))
+    return items
+
+
+def _resolve_default_glb_path():
+    if os.path.isfile(DEFAULT_GLB_PATH):
+        return DEFAULT_GLB_PATH
+    glbs = _list_asset_glbs()
+    if glbs:
+        return glbs[0][1]
+    return DEFAULT_GLB_PATH
+
 _MORPH_LABELS_ES = {
     "pecho": "Pecho",
     "muslos": "Muslos",
@@ -964,6 +1032,184 @@ class SceneObject:
         return d
 
 
+_POV_HEAD_KEYS = ("head", "cabeza", "skull", "craneo", "cráneo")
+_POV_LIMB_SKIP = (
+    "hand", "mano", "wrist", "muñeca", "muneca", "finger", "dedo",
+    "thumb", "pulgar", "arm", "brazo", "forearm", "antebrazo",
+    "elbow", "codo", "shoulder", "hombro", "clavic", "leg", "pierna",
+    "foot", "pie", "toe", "knee", "rodilla", "thigh", "muslo",
+    "hip", "cadera", "shin", "espinilla", "ankle", "tobillo",
+    "pelvis", "root", "_end", ".end",
+)
+
+
+def _is_pov_capable(obj):
+    if obj is None:
+        return False
+    if obj.obj_type == "mannequin" and obj.mannequin is not None:
+        return True
+    if obj.obj_type == "glb" and obj.glb_model is not None and obj.glb_model.is_rigged:
+        return True
+    return False
+
+
+def _detect_pov_head_joint(obj):
+    if obj is None:
+        return None
+    if obj.obj_type == "mannequin" and obj.mannequin is not None:
+        return "head"
+    if obj.obj_type == "glb" and obj.glb_model is not None and obj.glb_model.is_rigged:
+        model = obj.glb_model
+        for _, j_name in model.joint_list:
+            low = j_name.lower()
+            if any(k in low for k in _POV_HEAD_KEYS) and not low.endswith(("_end", ".end")):
+                return j_name
+        jpos = model.get_joint_positions(include_detail=True)
+        cands = [
+            (pos[1], -abs(pos[0]), j_name)
+            for _, j_name, pos, _ in jpos
+            if not any(sk in j_name.lower() for sk in _POV_LIMB_SKIP)
+        ]
+        if cands:
+            cands.sort(reverse=True)
+            return cands[0][2]
+        if jpos:
+            jpos_sorted = sorted(jpos, key=lambda x: x[2][1], reverse=True)
+            return jpos_sorted[0][1]
+        return model.joint_list[0][1]
+    return None
+
+
+def _find_glb_joint_idx_by_name(model, j_name):
+    if model is None or not model.is_rigged:
+        return None
+    for j_idx, nm in model.joint_list:
+        if nm == j_name:
+            return j_idx
+    return None
+
+
+def _resolve_pov_target(st, cam, require_cam3=True):
+    if require_cam3 and st.active_cam_idx != 2:
+        return None, None
+    want_name = str(cam.get("pov_obj_name", "") or "")
+    target_idx = None
+    if want_name:
+        for i, o in enumerate(st.objects):
+            if o.name == want_name and _is_pov_capable(o):
+                target_idx = i
+                break
+    if target_idx is None and 0 <= st.active_idx < len(st.objects):
+        if _is_pov_capable(st.objects[st.active_idx]):
+            target_idx = st.active_idx
+    if target_idx is None:
+        for i, o in enumerate(st.objects):
+            if _is_pov_capable(o):
+                target_idx = i
+                break
+    if target_idx is None:
+        return None, None
+    return target_idx, st.objects[target_idx]
+
+
+def _build_pov_data(st, cam):
+    obj_idx, obj = _resolve_pov_target(st, cam, require_cam3=True)
+    if obj is None:
+        return None
+
+    want_joint = str(cam.get("pov_joint", "") or "")
+    pov_fwd = float(cam.get("pov_fwd", 0.12))
+    pov_up = float(cam.get("pov_up", 0.10))
+    pov_yaw = float(cam.get("pov_yaw", 0.0))
+    pov_pitch = float(cam.get("pov_pitch", 0.0))
+    hide_head = bool(cam.get("pov_hide_head", True))
+
+    avg_sc = max(
+        0.05,
+        (abs(obj.scale_xyz[0]) + abs(obj.scale_xyz[1]) + abs(obj.scale_xyz[2])) / 3.0,
+    )
+
+    if obj.obj_type == "mannequin" and obj.mannequin is not None:
+        obj.sync_mannequin_transform()
+        jmats, _ = obj.mannequin.evaluate_skeleton()
+        j_key = want_joint if want_joint in jmats else "head"
+        if j_key not in jmats:
+            return None
+        hm = jmats[j_key]
+        c1, c2, c3 = hm.column(1), hm.column(2), hm.column(3)
+        eye_base = QVector3D(c3.x(), c3.y(), c3.z())
+        h_up = QVector3D(c1.x(), c1.y(), c1.z())
+        h_fwd = QVector3D(c2.x(), c2.y(), c2.z())
+        joint_ref = j_key
+        joint_lbl = j_key
+    elif obj.obj_type == "glb" and obj.glb_model is not None and obj.glb_model.is_rigged:
+        model = obj.glb_model
+        j_name = want_joint
+        j_idx = _find_glb_joint_idx_by_name(model, j_name)
+        if j_idx is None:
+            j_name = _detect_pov_head_joint(obj)
+            j_idx = _find_glb_joint_idx_by_name(model, j_name)
+        if j_idx is None:
+            return None
+        jpos_n, r_axes_n, _ = model.get_joint_norm_basis(j_idx)
+        m_mat = obj.get_model_matrix()
+        eye_base = m_mat.map(QVector3D(*jpos_n))
+        h_up = m_mat.mapVector(QVector3D(*r_axes_n[1]))
+        h_fwd = m_mat.mapVector(QVector3D(*r_axes_n[2]))
+        joint_ref = j_idx
+        joint_lbl = j_name
+    else:
+        return None
+
+    if h_up.length() < 1e-6:
+        h_up = QVector3D(0.0, 1.0, 0.0)
+    h_up.normalize()
+    if h_fwd.length() < 1e-6:
+        h_fwd = QVector3D(0.0, 0.0, 1.0)
+    h_fwd.normalize()
+    if abs(QVector3D.dotProduct(h_fwd, h_up)) > 0.98:
+        alt = QVector3D(0.0, 0.0, 1.0) if abs(h_up.z()) < 0.9 else QVector3D(1.0, 0.0, 0.0)
+        h_fwd = (alt - h_up * QVector3D.dotProduct(alt, h_up)).normalized()
+
+    eye = eye_base + h_up * (pov_up * avg_sc) + h_fwd * (pov_fwd * avg_sc)
+
+    right0 = QVector3D.crossProduct(h_fwd, h_up)
+    if right0.length() < 1e-6:
+        right0 = QVector3D(-1.0, 0.0, 0.0)
+    right0.normalize()
+
+    q_yaw = QQuaternion.fromAxisAndAngle(h_up, -pov_yaw)
+    fwd1 = q_yaw.rotatedVector(h_fwd).normalized()
+    right1 = q_yaw.rotatedVector(right0).normalized()
+
+    q_pitch = QQuaternion.fromAxisAndAngle(right1, -pov_pitch)
+    look_dir = q_pitch.rotatedVector(fwd1).normalized()
+    look_up = q_pitch.rotatedVector(h_up).normalized()
+
+    view = QMatrix4x4()
+    view.lookAt(eye, eye + look_dir, look_up)
+    return {
+        "obj_idx": obj_idx,
+        "obj": obj,
+        "joint_ref": joint_ref,
+        "joint_lbl": joint_lbl,
+        "eye": eye,
+        "view": view,
+        "hide_head": hide_head,
+    }
+
+
+def _build_camera_view(st, cam):
+    pov_data = _build_pov_data(st, cam)
+    if pov_data is not None:
+        return pov_data["view"], 0.03, pov_data
+    view = QMatrix4x4()
+    view.translate(cam["pan_x"], cam["pan_y"], cam["zoom"])
+    view.rotate(cam["rot_x"], 1.0, 0.0, 0.0)
+    view.rotate(cam["rot_y"], 0.0, 1.0, 0.0)
+    return view, 0.1, None
+
+
 class SharedSceneState(QObject):
     scene_changed = pyqtSignal()
     dialog_state_changed = pyqtSignal(bool)
@@ -995,6 +1241,14 @@ class SharedSceneState(QObject):
                 "rot_x": 12.0, "rot_y": 42.0,  "pan_x": 0.0, "pan_y": -0.10, "zoom": -3.4, "fov": 36.0,
                 "fisheye": 0.0, "circle_frame": 0.0, "bokeh": 0.0, "focus_dist": 3.2,
                 "chromatic_aberration": 0.0, "auto_focus": True
+            },
+            {
+                "rot_x": 15.0, "rot_y": 0.0, "pan_x": 0.0, "pan_y": -0.15, "zoom": -3.8, "fov": 55.0,
+                "fisheye": 0.0, "circle_frame": 0.0, "bokeh": 0.0, "focus_dist": 3.2,
+                "chromatic_aberration": 0.0, "auto_focus": True,
+                "pov_obj_name": "", "pov_joint": "",
+                "pov_yaw": 0.0, "pov_pitch": 0.0, "pov_fwd": 0.12, "pov_up": 0.10,
+                "pov_hide_head": True,
             },
         ]
         self.active_cam_idx = 0
@@ -1130,11 +1384,25 @@ class SharedSceneState(QObject):
 
         cams = data.get("cameras", [])
         if len(cams) >= 2:
-            for i in range(2):
-                for k in ("rot_x", "rot_y", "pan_x", "pan_y", "zoom", "fov"):
+            for i in range(min(3, len(cams))):
+                for k in ("rot_x", "rot_y", "pan_x", "pan_y", "zoom", "fov",
+                          "fisheye", "circle_frame", "bokeh", "focus_dist",
+                          "chromatic_aberration"):
                     if k in cams[i]:
                         self.cameras[i][k] = float(cams[i][k])
-        self.active_cam_idx = 1 if int(data.get("active_cam_idx", 0)) == 1 else 0
+                if "auto_focus" in cams[i]:
+                    self.cameras[i]["auto_focus"] = bool(cams[i]["auto_focus"])
+                if i == 2:
+                    for k in ("pov_yaw", "pov_pitch", "pov_fwd", "pov_up"):
+                        if k in cams[i]:
+                            self.cameras[i][k] = float(cams[i][k])
+                    if "pov_hide_head" in cams[i]:
+                        self.cameras[i]["pov_hide_head"] = bool(cams[i]["pov_hide_head"])
+                    for k in ("pov_obj_name", "pov_joint"):
+                        if k in cams[i]:
+                            self.cameras[i][k] = str(cams[i][k] or "")
+        _raw_cam_idx = int(data.get("active_cam_idx", 0))
+        self.active_cam_idx = _raw_cam_idx if _raw_cam_idx in (0, 1, 2) else 0
 
         lg = data.get("lighting", {})
         self.light_yaw = float(lg.get("yaw", self.light_yaw))
@@ -1673,9 +1941,12 @@ class Viewport3D(QOpenGLWidget):
                 "textures": tex_map,
                 "batches": gpu_batches,
                 "pose_ver": model.pose_version,
+                "hidden_joint": getattr(model, "_hidden_joint", None),
             }
             self.glb_gpu_cache[oid] = entry
         elif entry["pose_ver"] != model.pose_version:
+            cur_hj = getattr(model, "_hidden_joint", None)
+            ebo_dirty = (entry.get("hidden_joint", None) != cur_hj)
             batches = model.batches
             for idx, b in enumerate(batches):
                 if idx >= len(entry["batches"]):
@@ -1686,7 +1957,17 @@ class Viewport3D(QOpenGLWidget):
                 vbo.bind()
                 vbo.write(0, bytes(raw), ctypes.sizeof(raw))
                 vbo.release()
+                if ebo_dirty:
+                    new_inds = b["indices"]
+                    if new_inds:
+                        new_ebo, new_icount = self._upload_index_vbo(new_inds)
+                        entry["batches"][idx]["ebo"].destroy()
+                        entry["batches"][idx]["ebo"] = new_ebo
+                        entry["batches"][idx]["icount"] = new_icount
+                    else:
+                        entry["batches"][idx]["icount"] = 0
             entry["pose_ver"] = model.pose_version
+            entry["hidden_joint"] = cur_hj
 
         return entry
 
@@ -2043,12 +2324,12 @@ class Viewport3D(QOpenGLWidget):
         w = max(1, int(w))
         h = max(1, int(h))
         proj = QMatrix4x4()
-        proj.perspective(cam["fov"], w / float(h), 0.1, 150.0)
-
-        view = QMatrix4x4()
-        view.translate(cam["pan_x"], cam["pan_y"], cam["zoom"])
-        view.rotate(cam["rot_x"], 1.0, 0.0, 0.0)
-        view.rotate(cam["rot_y"], 0.0, 1.0, 0.0)
+        view, near_clip, pov_data = _build_camera_view(st, cam)
+        proj.perspective(cam["fov"], w / float(h), near_clip, 150.0)
+        for _oi, _oo in enumerate(st.objects):
+            if _oo.obj_type == "glb" and _oo.glb_model is not None and _oo.glb_model.is_rigged:
+                _hj = pov_data["joint_ref"] if (pov_data is not None and pov_data["hide_head"] and _oi == pov_data["obj_idx"]) else None
+                _oo.glb_model.set_hidden_joint(_hj)
         vp = proj * view
 
         yaw = math.radians(st.light_yaw)
@@ -2114,6 +2395,8 @@ class Viewport3D(QOpenGLWidget):
                 seg_vbos = self._get_mannequin_seg_vbos(obj.mannequin)
 
                 for seg_name, (j_id, _, col) in obj.mannequin.cached_segments.items():
+                    if pov_data is not None and pov_data["hide_head"] and obj_idx == pov_data["obj_idx"] and j_id == pov_data["joint_ref"]:
+                        continue
                     vbo, vcount = seg_vbos[seg_name]
                     self._draw_vbo(vbo, vcount, vp, jmats[j_id], col, pos_loc, norm_loc, stride, alpha=1.0)
 
@@ -2272,6 +2555,8 @@ class Viewport3D(QOpenGLWidget):
             for obj_idx, joints_vis in xray_mannequins:
                 is_active_obj = (obj_idx == st.active_idx)
                 for j_id, wp, radius in joints_vis:
+                    if pov_data is not None and pov_data["hide_head"] and obj_idx == pov_data["obj_idx"] and j_id == pov_data["joint_ref"]:
+                        continue
                     is_sel = is_active_obj and (j_id == st.selected_joint_id)
                     col = (1.0, 0.72, 0.12) if is_sel else (0.18, 0.80, 1.0)
                     r = radius * 0.34 * vscale * (1.28 if is_sel else 1.0)
@@ -2304,6 +2589,8 @@ class Viewport3D(QOpenGLWidget):
 
                 base_r = obj.glb_model.joint_radius * vscale
                 for j_idx, _, (jx, jy, jz), is_det in j_positions:
+                    if pov_data is not None and pov_data["hide_head"] and obj_idx == pov_data["obj_idx"] and j_idx == pov_data["joint_ref"]:
+                        continue
                     wp4 = m_mat * QVector4D(jx, jy, jz, 1.0)
                     wp = QVector3D(wp4.x(), wp4.y(), wp4.z())
                     is_sel = is_active_obj and (j_idx == obj.glb_model.selected_joint)
@@ -2400,6 +2687,11 @@ class Viewport3D(QOpenGLWidget):
         return True
 
     def _compute_autofocus_dist(self, st, view_mat):
+        cam = st.cam()
+        if st.active_cam_idx == 2:
+            pov_d = _build_pov_data(st, cam)
+            if pov_d is not None and st.active_idx == pov_d["obj_idx"]:
+                return max(0.25, min(12.0, float(cam.get("focus_dist", 3.2))))
         target_world = QVector3D(0.0, 0.85, 0.0)
         if 0 <= st.active_idx < len(st.objects):
             obj = st.objects[st.active_idx]
@@ -2714,11 +3006,8 @@ class Viewport3D(QOpenGLWidget):
                     h = max(1, self.height())
                     cam = st.cam()
                     proj = QMatrix4x4()
-                    proj.perspective(cam["fov"], w / float(h), 0.1, 150.0)
-                    view = QMatrix4x4()
-                    view.translate(cam["pan_x"], cam["pan_y"], cam["zoom"])
-                    view.rotate(cam["rot_x"], 1.0, 0.0, 0.0)
-                    view.rotate(cam["rot_y"], 0.0, 1.0, 0.0)
+                    view, near_clip, _ = _build_camera_view(st, cam)
+                    proj.perspective(cam["fov"], w / float(h), near_clip, 150.0)
                     vp = proj * view
 
                     if gh["kind"] == "rotate":
@@ -2899,7 +3188,14 @@ class Viewport3D(QOpenGLWidget):
         is_pan = (event.buttons() & Qt.MiddleButton) or (
             (event.buttons() & Qt.LeftButton) and (event.modifiers() & Qt.ShiftModifier)
         )
-        if is_pan:
+        pov_d = _build_pov_data(st, cam) if st.active_cam_idx == 2 else None
+        if pov_d is not None:
+            if (event.buttons() & Qt.LeftButton) and not is_pan:
+                cam["pov_yaw"] = max(-180.0, min(180.0, float(cam.get("pov_yaw", 0.0)) + dx * 0.35))
+                cam["pov_pitch"] = max(-85.0, min(85.0, float(cam.get("pov_pitch", 0.0)) + dy * 0.35))
+                st.hud_changed.emit(tr("hud_pov_active", pov_d["obj"].name, pov_d["joint_lbl"]))
+                st.scene_changed.emit()
+        elif is_pan:
             cam["pan_x"] += dx * 0.012
             cam["pan_y"] -= dy * 0.012
             st.scene_changed.emit()
@@ -2915,96 +3211,446 @@ class Viewport3D(QOpenGLWidget):
         st = _GLOBAL_SCENE
         cam = st.cam()
         delta = event.angleDelta().y() / 120.0
-        cam["zoom"] = max(-40.0, min(-0.6, cam["zoom"] + delta * 0.45))
+        if st.active_cam_idx == 2 and _build_pov_data(st, cam) is not None:
+            cam["fov"] = max(15.0, min(115.0, float(cam.get("fov", 55.0)) - delta * 2.5))
+        else:
+            cam["zoom"] = max(-40.0, min(-0.6, cam["zoom"] + delta * 0.45))
         st.scene_changed.emit()
 
 
+STUDIO_THEME = {
+    "bg": "#17181c",
+    "panel": "#212227",
+    "surface": "#2b2d33",
+    "surface_hover": "#363942",
+    "surface_dark": "#15161a",
+    "border": "#343740",
+    "accent": "#c97318",
+    "accent_hover": "#df8424",
+    "accent_pressed": "#a85d10",
+    "text": "#e8ecf2",
+    "text_muted": "#969eab",
+    "danger_hover": "#6b2b2b",
+}
+
+_STUDIO_WORKSPACES = []
+
+
+def build_studio_stylesheet(theme=None, compact=True):
+    t = dict(STUDIO_THEME)
+    if theme:
+        t.update(theme)
+    fs = "11px" if compact else "12px"
+    pad_btn = "4px 8px" if compact else "5px 11px"
+    pad_tab = "4px 7px" if compact else "5px 11px"
+    return f"""
+        Studio3DWorkspace, QDialog#Studio3DDialog {{
+            background-color: {t["bg"]};
+            color: {t["text"]};
+            font-size: {fs};
+        }}
+        QWidget {{
+            color: {t["text"]};
+            font-size: {fs};
+        }}
+        QFrame#StudioCard {{
+            background-color: {t["panel"]};
+            border: 1px solid {t["border"]};
+            border-radius: 10px;
+        }}
+        QFrame#StudioPillTrack {{
+            background-color: {t["surface_dark"]};
+            border: 1px solid {t["border"]};
+            border-radius: 9px;
+        }}
+        QFrame#ViewportFrame {{
+            background-color: {t["surface_dark"]};
+            border: 1px solid {t["border"]};
+            border-radius: 10px;
+        }}
+        QLabel {{
+            background: transparent;
+            color: {t["text"]};
+            font-size: {fs};
+        }}
+        QLabel#SectionTitle {{
+            color: {t["text"]};
+            font-weight: 600;
+        }}
+        QLabel#MutedLabel {{
+            color: {t["text_muted"]};
+            font-size: 10px;
+        }}
+        QLabel#HudBar {{
+            background: transparent;
+            color: {t["text_muted"]};
+            padding: 2px 6px;
+            font-size: 10px;
+        }}
+        QLabel#PauseBanner {{
+            background-color: {t["panel"]};
+            color: {t["text_muted"]};
+            border-radius: 10px;
+            padding: 14px;
+        }}
+        QPushButton, QToolButton {{
+            background-color: {t["surface"]};
+            color: {t["text"]};
+            border: 1px solid {t["border"]};
+            border-radius: 8px;
+            padding: {pad_btn};
+            min-width: 0px;
+        }}
+        QPushButton:hover, QToolButton:hover {{
+            background-color: {t["surface_hover"]};
+            border-color: #464b57;
+        }}
+        QPushButton:pressed, QToolButton:pressed {{
+            background-color: {t["surface_dark"]};
+        }}
+        QPushButton:checked, QToolButton:checked {{
+            background-color: {t["accent"]};
+            border-color: {t["accent_hover"]};
+            color: #ffffff;
+            font-weight: 600;
+        }}
+        QPushButton:disabled, QToolButton:disabled {{
+            color: #5c6270;
+            background-color: {t["surface_dark"]};
+            border-color: #282a31;
+        }}
+        QToolButton#AddMenuBtn {{
+            background-color: {t["surface"]};
+            border: 1px solid #444854;
+            border-radius: 8px;
+            font-weight: 600;
+            padding: 4px 10px;
+        }}
+        QToolButton#AddMenuBtn::menu-indicator {{
+            image: none;
+            width: 0px;
+        }}
+        QPushButton#SegBtn {{
+            background: transparent;
+            border: none;
+            border-radius: 7px;
+            color: {t["text_muted"]};
+            padding: 3px 8px;
+            font-weight: 600;
+        }}
+        QPushButton#SegBtn:hover {{
+            background-color: {t["surface"]};
+            color: {t["text"]};
+        }}
+        QPushButton#SegBtn:checked {{
+            background-color: {t["accent"]};
+            color: #ffffff;
+        }}
+        QPushButton#IconPillBtn, QPushButton#DangerIconBtn {{
+            background-color: {t["surface"]};
+            border: 1px solid {t["border"]};
+            border-radius: 7px;
+            padding: 2px 6px;
+        }}
+        QPushButton#IconPillBtn:checked {{
+            background-color: {t["accent"]};
+            border-color: {t["accent_hover"]};
+            color: #ffffff;
+        }}
+        QPushButton#DangerIconBtn:hover {{
+            background-color: {t["danger_hover"]};
+            border-color: #964141;
+        }}
+        QPushButton#PrimaryCTA {{
+            background-color: {t["accent"]};
+            border: 1px solid {t["accent_hover"]};
+            color: #ffffff;
+            font-weight: 700;
+            border-radius: 9px;
+            padding: 6px 12px;
+        }}
+        QPushButton#PrimaryCTA:hover {{
+            background-color: {t["accent_hover"]};
+        }}
+        QPushButton#PrimaryCTA:pressed {{
+            background-color: {t["accent_pressed"]};
+        }}
+        QTabWidget::pane {{
+            background-color: {t["panel"]};
+            border: 1px solid {t["border"]};
+            border-radius: 10px;
+            margin-top: 4px;
+        }}
+        QTabBar::tab {{
+            background-color: {t["surface_dark"]};
+            color: {t["text_muted"]};
+            border: 1px solid {t["border"]};
+            border-radius: 8px;
+            padding: {pad_tab};
+            margin-right: 3px;
+            font-size: {fs};
+            font-weight: 600;
+        }}
+        QTabBar::tab:hover {{
+            color: {t["text"]};
+            background-color: {t["surface"]};
+        }}
+        QTabBar::tab:selected {{
+            background-color: {t["accent"]};
+            border-color: {t["accent_hover"]};
+            color: #ffffff;
+            font-weight: 600;
+        }}
+        QListWidget {{
+            background-color: {t["surface_dark"]};
+            border: 1px solid {t["border"]};
+            border-radius: 8px;
+            padding: 3px;
+            outline: none;
+        }}
+        QListWidget::item {{
+            border-radius: 6px;
+            padding: 3px 6px;
+            margin: 1px 0px;
+            color: {t["text"]};
+        }}
+        QListWidget::item:hover {{
+            background-color: {t["surface"]};
+        }}
+        QListWidget::item:selected {{
+            background-color: {t["accent"]};
+            color: #ffffff;
+            font-weight: 600;
+        }}
+        QComboBox, QDoubleSpinBox {{
+            background-color: {t["surface_dark"]};
+            color: {t["text"]};
+            border: 1px solid {t["border"]};
+            border-radius: 7px;
+            padding: 2px 6px;
+            font-size: {fs};
+        }}
+        QComboBox:hover, QDoubleSpinBox:hover {{
+            border-color: #4a4f5c;
+        }}
+        QComboBox::drop-down {{
+            border: none;
+            width: 18px;
+        }}
+        QComboBox QAbstractItemView {{
+            background-color: {t["panel"]};
+            color: {t["text"]};
+            border: 1px solid {t["border"]};
+            selection-background-color: {t["accent"]};
+            selection-color: #ffffff;
+            outline: none;
+        }}
+        QSlider::groove:horizontal {{
+            height: 4px;
+            background: {t["surface_dark"]};
+            border-radius: 2px;
+        }}
+        QSlider::sub-page:horizontal {{
+            background: {t["accent"]};
+            border-radius: 2px;
+        }}
+        QSlider::handle:horizontal {{
+            background: {t["text"]};
+            border: 2px solid {t["accent"]};
+            width: 12px;
+            height: 12px;
+            margin: -5px 0;
+            border-radius: 7px;
+        }}
+        QSlider::handle:horizontal:hover {{
+            background: #ffffff;
+            border-color: {t["accent_hover"]};
+        }}
+        QCheckBox {{
+            spacing: 6px;
+            color: {t["text"]};
+            font-size: {fs};
+        }}
+        QCheckBox::indicator {{
+            width: 14px;
+            height: 14px;
+            border-radius: 4px;
+            border: 1px solid #484d59;
+            background-color: {t["surface_dark"]};
+        }}
+        QCheckBox::indicator:checked {{
+            background-color: {t["accent"]};
+            border-color: {t["accent_hover"]};
+        }}
+        QMenu {{
+            background-color: {t["panel"]};
+            color: {t["text"]};
+            border: 1px solid #434754;
+            border-radius: 10px;
+            padding: 5px;
+        }}
+        QMenu::item {{
+            padding: 5px 14px;
+            border-radius: 6px;
+        }}
+        QMenu::item:selected {{
+            background-color: {t["accent"]};
+            color: #ffffff;
+        }}
+        QMenu::item:disabled {{
+            color: #5d6370;
+        }}
+        QMenu::separator {{
+            height: 1px;
+            background: {t["border"]};
+            margin: 4px 8px;
+        }}
+        QScrollArea {{
+            background: transparent;
+            border: none;
+        }}
+        QScrollBar:vertical {{
+            background: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }}
+        QScrollBar::handle:vertical {{
+            background: #3a3e48;
+            border-radius: 3px;
+            min-height: 20px;
+        }}
+        QScrollBar::handle:vertical:hover {{
+            background: {t["accent"]};
+        }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+            height: 0px;
+        }}
+        QSplitter::handle {{
+            background-color: {t["border"]};
+            height: 3px;
+            border-radius: 1px;
+            margin: 2px 24px;
+        }}
+    """
+
+
+def apply_studio_theme(theme_overrides=None):
+    if theme_overrides:
+        STUDIO_THEME.update(theme_overrides)
+    alive = []
+    for ws in _STUDIO_WORKSPACES:
+        try:
+            ws.apply_theme()
+            alive.append(ws)
+        except RuntimeError:
+            pass
+    _STUDIO_WORKSPACES[:] = alive
+    if _studio_dialog is not None:
+        try:
+            _studio_dialog.setStyleSheet(
+                f'QDialog#Studio3DDialog {{ background-color: {STUDIO_THEME["bg"]}; }}'
+            )
+        except RuntimeError:
+            pass
+
+
+def create_studio_workspace(parent=None, compact=True, theme=None):
+    if theme:
+        STUDIO_THEME.update(theme)
+    return Studio3DWorkspace(parent=parent, compact=compact)
+
+
 class Studio3DWorkspace(QWidget):
+    def apply_theme(self, theme_overrides=None):
+        if theme_overrides:
+            STUDIO_THEME.update(theme_overrides)
+        self.setStyleSheet(build_studio_stylesheet(STUDIO_THEME, compact=self.compact))
+
     def __init__(self, parent=None, compact=True):
         super().__init__(parent)
         self._updating_ui = False
         self._combo_mode_key = None
         self.compact = compact
+        _STUDIO_WORKSPACES.append(self)
+
         st = _GLOBAL_SCENE
         st.refresh_canvas_info(emit=False)
 
         if compact:
-            self.setMinimumWidth(215)
-            self.setStyleSheet("""
-                QPushButton { padding: 3px 4px; font-size: 11px; min-width: 0px; }
-                QLabel { font-size: 11px; }
-                QCheckBox { font-size: 11px; }
-                QDoubleSpinBox { font-size: 11px; padding: 1px 2px; }
-                QComboBox { font-size: 11px; padding: 2px 4px; }
-                QTabBar::tab { padding: 4px 7px; font-size: 11px; }
-            """)
+            self.setMinimumWidth(220)
+        self.apply_theme()
 
         main_layout = QHBoxLayout(self) if not compact else QVBoxLayout(self)
-        main_layout.setContentsMargins(4 if compact else 6, 4 if compact else 6, 4 if compact else 6, 4 if compact else 6)
-        main_layout.setSpacing(4 if compact else 6)
+        main_layout.setContentsMargins(6 if compact else 8, 6 if compact else 8, 6 if compact else 8, 6 if compact else 8)
+        main_layout.setSpacing(6 if compact else 8)
 
         left_box = QWidget()
         left_lay = QVBoxLayout(left_box)
         left_lay.setContentsMargins(0, 0, 0, 0)
-        left_lay.setSpacing(3 if compact else 5)
+        left_lay.setSpacing(5 if compact else 6)
 
-        top_row = QHBoxLayout()
-        top_row.setSpacing(3 if compact else 5)
-        btn_f = QPushButton(tr("btn_doll_f_short") if compact else tr("btn_doll_f_long"))
-        btn_f.clicked.connect(lambda: self.add_mannequin("female"))
-        top_row.addWidget(btn_f)
+        # === Barra superior única: [+ Añadir ▾] + [C1 | C2 | POV] + [⛶] ===
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(6)
 
-        btn_m = QPushButton(tr("btn_doll_m_short") if compact else tr("btn_doll_m_long"))
-        btn_m.clicked.connect(lambda: self.add_mannequin("male"))
-        top_row.addWidget(btn_m)
+        self.btn_add_menu = QToolButton()
+        self.btn_add_menu.setObjectName("AddMenuBtn")
+        self.btn_add_menu.setText(tr("btn_add_menu") + " ▾")
+        self.btn_add_menu.setPopupMode(QToolButton.InstantPopup)
 
-        btn_base_glb = QPushButton(tr("btn_base_glb_short") if compact else tr("btn_base_glb_long"))
-        btn_base_glb.setToolTip(tr("tip_base_glb"))
-        btn_base_glb.clicked.connect(self.add_default_glb)
-        btn_base_glb.setEnabled(os.path.isfile(DEFAULT_GLB_PATH))
-        top_row.addWidget(btn_base_glb)
+        self._add_menu = QMenu(self.btn_add_menu)
+        self._add_menu.aboutToShow.connect(self._rebuild_add_menu)
+        self._rebuild_add_menu()
+        self.btn_add_menu.setMenu(self._add_menu)
+        header_row.addWidget(self.btn_add_menu)
 
-        btn_obj = QPushButton("+ OBJ/GLB" if compact else "+ .OBJ / .GLB")
-        btn_obj.clicked.connect(self.load_obj_dialog)
-        top_row.addWidget(btn_obj)
+        header_row.addStretch(1)
 
-        if compact:
-            btn_pop = QPushButton(tr("btn_expand"))
-            btn_pop.setToolTip(tr("tip_expand"))
-            btn_pop.clicked.connect(open_3d_studio_window)
-            top_row.addWidget(btn_pop)
-
-        left_lay.addLayout(top_row)
-
-        prim_row = QHBoxLayout()
-        prim_row.setSpacing(3 if compact else 5)
-        prim_defs = [
-            (tr("btn_cube"), "box", tr("cube")),
-            (tr("btn_sphere"), "sphere", tr("sphere")),
-            (tr("btn_cone"), "cone", tr("cone")),
-            (tr("btn_cyl_short") if compact else tr("btn_cyl_long"), "cylinder", tr("cylinder")),
-        ]
-        for label, shape, base_lbl in prim_defs:
-            b = QPushButton(label)
-            b.clicked.connect(lambda _, s=shape, bl=base_lbl: self.add_primitive(s, bl))
-            prim_row.addWidget(b)
+        cam_pill = QFrame()
+        cam_pill.setObjectName("StudioPillTrack")
+        cam_pill_lay = QHBoxLayout(cam_pill)
+        cam_pill_lay.setContentsMargins(2, 2, 2, 2)
+        cam_pill_lay.setSpacing(2)
 
         self.btn_cam1 = QPushButton(tr("cam1_short") if compact else tr("cam1_long"))
+        self.btn_cam1.setObjectName("SegBtn")
         self.btn_cam1.setCheckable(True)
         self.btn_cam1.clicked.connect(lambda: self.switch_camera(0))
-        prim_row.addWidget(self.btn_cam1)
+        cam_pill_lay.addWidget(self.btn_cam1)
 
         self.btn_cam2 = QPushButton(tr("cam2_short") if compact else tr("cam2_long"))
+        self.btn_cam2.setObjectName("SegBtn")
         self.btn_cam2.setCheckable(True)
         self.btn_cam2.clicked.connect(lambda: self.switch_camera(1))
-        prim_row.addWidget(self.btn_cam2)
+        cam_pill_lay.addWidget(self.btn_cam2)
 
-        left_lay.addLayout(prim_row)
+        self.btn_cam3 = QPushButton(tr("cam3_short") if compact else tr("cam3_long"))
+        self.btn_cam3.setObjectName("SegBtn")
+        self.btn_cam3.setCheckable(True)
+        self.btn_cam3.clicked.connect(lambda: self.switch_camera(2))
+        cam_pill_lay.addWidget(self.btn_cam3)
+        header_row.addWidget(cam_pill)
 
-        hud_row = QHBoxLayout()
-        hud_row.setSpacing(4)
+        if compact:
+            btn_pop = QPushButton("⛶")
+            btn_pop.setObjectName("IconPillBtn")
+            btn_pop.setFixedWidth(28)
+            btn_pop.setToolTip(tr("tip_expand"))
+            btn_pop.clicked.connect(open_3d_studio_window)
+            header_row.addWidget(btn_pop)
+
+        left_lay.addLayout(header_row)
+
+        # === Barra HUD + Gizmo ===
+        hud_pill = QFrame()
+        hud_pill.setObjectName("StudioPillTrack")
+        hud_row = QHBoxLayout(hud_pill)
+        hud_row.setContentsMargins(4, 2, 6, 2)
+        hud_row.setSpacing(6)
+
         self.lbl_hud = QLabel(tr("hud_bar_init"))
-        self.lbl_hud.setStyleSheet("background-color: #1c2026; color: #b8c4d4; padding: 2px 5px; font-size: 10px; border: 1px solid #2c313a;")
+        self.lbl_hud.setObjectName("HudBar")
         hud_row.addWidget(self.lbl_hud, 1)
 
         self.chk_gizmo = QCheckBox("Gizmo")
@@ -3012,7 +3658,7 @@ class Studio3DWorkspace(QWidget):
         self.chk_gizmo.setChecked(st.show_gizmo)
         self.chk_gizmo.toggled.connect(self.on_gizmo_toggled)
         hud_row.addWidget(self.chk_gizmo)
-        left_lay.addLayout(hud_row)
+        left_lay.addWidget(hud_pill)
 
         self.viewport = Viewport3D(self, is_docker=compact)
         self.viewport.joint_selected.connect(self.on_viewport_joint_selected)
@@ -3020,16 +3666,18 @@ class Studio3DWorkspace(QWidget):
         self.viewport.transform_updated.connect(self.sync_object_controls_from_model)
 
         self.pause_banner = QLabel(tr("pause_msg"))
+        self.pause_banner.setObjectName("PauseBanner")
         self.pause_banner.setAlignment(Qt.AlignCenter)
         self.pause_banner.setWordWrap(True)
-        self.pause_banner.setStyleSheet("background-color: #23262c; color: #9aa4b2; padding: 12px;")
 
         self.view_stack_host = AspectViewportHost(self.viewport, self.pause_banner, self)
-        self.view_stack_host.setMinimumHeight(140 if compact else 480)
+        self.view_stack_host.setMinimumHeight(145 if compact else 480)
         self.view_stack_host.setMinimumWidth(160 if compact else 590)
 
+        # === Barra inferior de encuadre y escena ===
         frame_row = QHBoxLayout()
-        frame_row.setSpacing(3 if compact else 5)
+        frame_row.setContentsMargins(0, 0, 0, 0)
+        frame_row.setSpacing(4 if compact else 6)
         self.chk_match_canvas = QCheckBox(tr("chk_frame"))
         self.chk_match_canvas.setChecked(st.match_canvas)
         self.chk_match_canvas.toggled.connect(self.on_match_canvas_toggled)
@@ -3039,88 +3687,127 @@ class Studio3DWorkspace(QWidget):
         self.btn_sync_canvas.clicked.connect(lambda: _GLOBAL_SCENE.refresh_canvas_info(emit=True))
         frame_row.addWidget(self.btn_sync_canvas)
 
-        btn_save_sc = QPushButton(tr("btn_save_sc_short") if compact else tr("btn_save_sc_long"))
+        frame_row.addStretch(1)
+
+        btn_save_sc = QPushButton(tr("btn_save_icon") if not compact else "💾")
+        if compact:
+            btn_save_sc.setObjectName("IconPillBtn")
         btn_save_sc.setToolTip(tr("tip_save_sc"))
         btn_save_sc.clicked.connect(self.save_scene_dialog)
         frame_row.addWidget(btn_save_sc)
 
-        btn_load_sc = QPushButton(tr("btn_load_sc_short") if compact else tr("btn_load_sc_long"))
+        btn_load_sc = QPushButton(tr("btn_load_icon") if not compact else "📂")
+        if compact:
+            btn_load_sc.setObjectName("IconPillBtn")
         btn_load_sc.setToolTip(tr("tip_load_sc"))
         btn_load_sc.clicked.connect(self.load_scene_dialog)
         frame_row.addWidget(btn_load_sc)
 
         right_box = QWidget()
         if not compact:
-            right_box.setMaximumWidth(375)
+            right_box.setMaximumWidth(385)
         right_lay = QVBoxLayout(right_box)
         right_lay.setContentsMargins(0, 0, 0, 0)
-        right_lay.setSpacing(3 if compact else 5)
+        right_lay.setSpacing(6)
 
         if compact:
             right_lay.addLayout(frame_row)
         else:
-            left_lay.addWidget(self.view_stack_host, 1)
+            vp_frame = QFrame()
+            vp_frame.setObjectName("ViewportFrame")
+            vp_lay = QVBoxLayout(vp_frame)
+            vp_lay.setContentsMargins(3, 3, 3, 3)
+            vp_lay.addWidget(self.view_stack_host, 1)
+            left_lay.addWidget(vp_frame, 1)
             left_lay.addLayout(frame_row)
 
+        # === Tarjeta de Objetos ===
+        obj_card = QFrame()
+        obj_card.setObjectName("StudioCard")
+        obj_card_lay = QVBoxLayout(obj_card)
+        obj_card_lay.setContentsMargins(7, 6, 7, 7)
+        obj_card_lay.setSpacing(5)
+
         layer_hdr = QHBoxLayout()
-        layer_hdr.setSpacing(3 if compact else 5)
-        layer_hdr.addWidget(QLabel(tr("lbl_objects")))
-        self.btn_lock = QPushButton("🔒" if compact else tr("btn_lock_long"))
+        layer_hdr.setSpacing(4)
+        lbl_objs = QLabel(tr("lbl_objects"))
+        lbl_objs.setObjectName("SectionTitle")
+        layer_hdr.addWidget(lbl_objs, 1)
+
+        self.btn_lock = QPushButton("🔒")
+        self.btn_lock.setObjectName("IconPillBtn")
+        self.btn_lock.setFixedSize(26, 24)
         self.btn_lock.setToolTip(tr("tip_lock"))
         self.btn_lock.setCheckable(True)
         self.btn_lock.clicked.connect(self.toggle_lock_selected)
         layer_hdr.addWidget(self.btn_lock)
 
-        self.btn_dup = QPushButton("📋" if compact else tr("btn_dup_long"))
+        self.btn_dup = QPushButton("⧉")
+        self.btn_dup.setObjectName("IconPillBtn")
+        self.btn_dup.setFixedSize(26, 24)
         self.btn_dup.setToolTip(tr("tip_dup"))
         self.btn_dup.clicked.connect(self.duplicate_selected_obj)
         layer_hdr.addWidget(self.btn_dup)
 
-        self.btn_vis = QPushButton("👁" if compact else tr("btn_vis_long"))
+        self.btn_vis = QPushButton("👁")
+        self.btn_vis.setObjectName("IconPillBtn")
+        self.btn_vis.setFixedSize(26, 24)
         self.btn_vis.setToolTip(tr("tip_vis"))
         self.btn_vis.clicked.connect(self.toggle_vis_selected)
         layer_hdr.addWidget(self.btn_vis)
 
-        self.btn_del = QPushButton("🗑" if compact else tr("btn_del_long"))
+        self.btn_del = QPushButton("🗑")
+        self.btn_del.setObjectName("DangerIconBtn")
+        self.btn_del.setFixedSize(26, 24)
         self.btn_del.setToolTip(tr("tip_del"))
         self.btn_del.clicked.connect(self.delete_selected_obj)
         layer_hdr.addWidget(self.btn_del)
-        right_lay.addLayout(layer_hdr)
+        obj_card_lay.addLayout(layer_hdr)
 
         self.layer_list = QListWidget()
-        self.layer_list.setMaximumHeight(54 if compact else 125)
+        self.layer_list.setMaximumHeight(58 if compact else 118)
         self.layer_list.currentRowChanged.connect(self.on_layer_row_changed)
         self.layer_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.layer_list.customContextMenuRequested.connect(self._on_layer_context_menu)
-        right_lay.addWidget(self.layer_list)
+        obj_card_lay.addWidget(self.layer_list)
+        right_lay.addWidget(obj_card)
 
         self.tabs = QTabWidget()
 
         # TAB 1: OBJECT / TRANSFORM
         tab_tr = QWidget()
         tr_lay = QVBoxLayout(tab_tr)
-        tr_lay.setContentsMargins(4, 4, 4, 4)
-        tr_lay.setSpacing(2 if compact else 3)
+        tr_lay.setContentsMargins(6, 6, 6, 6)
+        tr_lay.setSpacing(3 if compact else 4)
 
-        tr_lay.addWidget(QLabel(tr("lbl_pos")))
+        lbl_pos_sec = QLabel(tr("lbl_pos"))
+        lbl_pos_sec.setObjectName("SectionTitle")
+        tr_lay.addWidget(lbl_pos_sec)
         self.ctrl_px = self._make_coord_control(tr_lay, "Pos X:", -5.0, 5.0, 0.0, 0.05, 2, "", lambda v: self.on_pos_val(0, v))
-        self.ctrl_py = self._make_coord_control(tr_lay, "Pos Y:", -5.0, 5.0, 0.0, 0.05, 2, "", lambda v: self.on_pos_val(1, v))
+        self.ctrl_py = self._make_coord_control(tr_lay, "Pos Y:", -5.0, 5.0, 0.0, 0.05, 2, "", lambda v: self.on_pos_val(1, v), reset_callback=self.reset_pos_y_to_floor)
         self.ctrl_pz = self._make_coord_control(tr_lay, "Pos Z:", -5.0, 5.0, 0.0, 0.05, 2, "", lambda v: self.on_pos_val(2, v))
 
-        tr_lay.addWidget(QLabel(tr("lbl_rot")))
+        lbl_rot_sec = QLabel(tr("lbl_rot"))
+        lbl_rot_sec.setObjectName("SectionTitle")
+        lbl_rot_sec.setStyleSheet("margin-top: 4px;")
+        tr_lay.addWidget(lbl_rot_sec)
         self.ctrl_rx = self._make_coord_control(tr_lay, "Rot X:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_rot_val(0, v))
         self.ctrl_ry = self._make_coord_control(tr_lay, "Rot Y:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_rot_val(1, v))
         self.ctrl_rz = self._make_coord_control(tr_lay, "Rot Z:", -180.0, 180.0, 0.0, 1.0, 1, "°", lambda v: self.on_rot_val(2, v))
 
         sc_hdr = QHBoxLayout()
-        self.chk_prop = QCheckBox(tr("chk_prop_short") if compact else tr("chk_prop_long"))
-        self.chk_prop.setChecked(False)
-        sc_hdr.addWidget(self.chk_prop)
+        sc_hdr.setContentsMargins(0, 6, 0, 0)
+        lbl_scl_sec = QLabel(tr("scl_x").split()[0] + " (X, Y, Z):" if " " in tr("scl_x") else "Escala:")
+        lbl_scl_sec.setObjectName("SectionTitle")
+        sc_hdr.addWidget(lbl_scl_sec, 1)
         btn_rst_tr = QPushButton(tr("btn_reset_all"))
-        btn_rst_tr.setMaximumWidth(78)
         btn_rst_tr.clicked.connect(self.reset_object_transform)
         sc_hdr.addWidget(btn_rst_tr)
         tr_lay.addLayout(sc_hdr)
+
+        self.chk_prop = QCheckBox(tr("chk_prop_short") if compact else tr("chk_prop_long"))
+        self.chk_prop.setChecked(False)
+        tr_lay.addWidget(self.chk_prop)
 
         self.ctrl_sx = self._make_coord_control(tr_lay, tr("scl_x"), 0.10, 4.0, 1.0, 0.05, 2, "x", lambda v: self.on_scale_val(0, v))
         self.ctrl_sy = self._make_coord_control(tr_lay, tr("scl_y"), 0.10, 4.0, 1.0, 0.05, 2, "x", lambda v: self.on_scale_val(1, v))
@@ -3132,15 +3819,16 @@ class Studio3DWorkspace(QWidget):
         # TAB 2: BODY
         tab_body = QWidget()
         body_lay = QVBoxLayout(tab_body)
-        body_lay.setContentsMargins(4, 4, 4, 4)
-        body_lay.setSpacing(2 if compact else 4)
+        body_lay.setContentsMargins(6, 6, 6, 6)
+        body_lay.setSpacing(4)
 
         self.mannequin_body_box = QWidget()
         m_body_lay = QVBoxLayout(self.mannequin_body_box)
         m_body_lay.setContentsMargins(0, 0, 0, 0)
-        m_body_lay.setSpacing(2 if compact else 4)
+        m_body_lay.setSpacing(4)
 
         p_row = QHBoxLayout()
+        p_row.setSpacing(5)
         b_pf = QPushButton(tr("btn_base_f"))
         b_pf.clicked.connect(lambda: self.apply_body_preset("female"))
         p_row.addWidget(b_pf)
@@ -3161,13 +3849,14 @@ class Studio3DWorkspace(QWidget):
         self.glb_morph_box = QWidget()
         self.glb_morph_lay = QVBoxLayout(self.glb_morph_box)
         self.glb_morph_lay.setContentsMargins(0, 0, 0, 0)
-        self.glb_morph_lay.setSpacing(2 if compact else 4)
+        self.glb_morph_lay.setSpacing(4)
         self.glb_morph_sliders = {}
         self._glb_morph_sig = None
         self.glb_morph_box.setVisible(False)
         body_lay.addWidget(self.glb_morph_box)
 
         self.lbl_no_morphs = QLabel(tr("lbl_no_morphs"))
+        self.lbl_no_morphs.setObjectName("MutedLabel")
         self.lbl_no_morphs.setWordWrap(True)
         self.lbl_no_morphs.setVisible(False)
         body_lay.addWidget(self.lbl_no_morphs)
@@ -3178,23 +3867,21 @@ class Studio3DWorkspace(QWidget):
         # TAB 3: POSE
         tab_pose = QWidget()
         pose_lay = QVBoxLayout(tab_pose)
-        pose_lay.setContentsMargins(4, 4, 4, 4)
-        pose_lay.setSpacing(2 if compact else 3)
+        pose_lay.setContentsMargins(6, 6, 6, 6)
+        pose_lay.setSpacing(4)
 
         pose_top = QHBoxLayout()
-        pose_top.setSpacing(3)
+        pose_top.setSpacing(4)
         self.combo_joints = QComboBox()
         self._populate_joint_combo(force=True)
         self.combo_joints.currentIndexChanged.connect(self.on_combo_joint_changed)
         pose_top.addWidget(self.combo_joints, 1)
 
         btn_rst_bone = QPushButton("Reset" if compact else tr("btn_reset_bone_long"))
-        btn_rst_bone.setMaximumWidth(78)
         btn_rst_bone.clicked.connect(self.reset_selected_bone)
         pose_top.addWidget(btn_rst_bone)
 
         btn_rst = QPushButton(tr("btn_all"))
-        btn_rst.setMaximumWidth(42)
         btn_rst.clicked.connect(self.reset_pose)
         pose_top.addWidget(btn_rst)
         pose_lay.addLayout(pose_top)
@@ -3208,18 +3895,24 @@ class Studio3DWorkspace(QWidget):
 
         self.sl_bone_size = self._make_slider(pose_lay, tr("sl_points"), 30, 220, int(st.bone_visual_scale * 100), self.on_bone_size_changed)
 
-        pose_lay.addWidget(QLabel(tr("lbl_bone_rot")))
+        lbl_brot = QLabel(tr("lbl_bone_rot"))
+        lbl_brot.setObjectName("SectionTitle")
+        pose_lay.addWidget(lbl_brot)
         self.ctrl_jx = self._make_coord_control(pose_lay, "Rot X:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(0, v))
         self.ctrl_jy = self._make_coord_control(pose_lay, "Rot Y:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(1, v))
         self.ctrl_jz = self._make_coord_control(pose_lay, "Rot Z:", -360.0, 360.0, 0.0, 1.0, 1, "°", lambda v: self.on_bone_rot_val(2, v))
 
         self.lbl_bone_pos = QLabel(tr("lbl_bone_pos"))
+        self.lbl_bone_pos.setObjectName("SectionTitle")
+        self.lbl_bone_pos.setStyleSheet("margin-top: 4px;")
         pose_lay.addWidget(self.lbl_bone_pos)
         self.ctrl_jpx = self._make_coord_control(pose_lay, "Mov X:", -1.5, 1.5, 0.0, 0.02, 2, "", lambda v: self.on_bone_pos_val(0, v))
         self.ctrl_jpy = self._make_coord_control(pose_lay, "Mov Y:", -1.5, 1.5, 0.0, 0.02, 2, "", lambda v: self.on_bone_pos_val(1, v))
         self.ctrl_jpz = self._make_coord_control(pose_lay, "Mov Z:", -1.5, 1.5, 0.0, 0.02, 2, "", lambda v: self.on_bone_pos_val(2, v))
 
         pose_io_row = QHBoxLayout()
+        pose_io_row.setContentsMargins(0, 4, 0, 0)
+        pose_io_row.setSpacing(5)
         btn_spose = QPushButton(tr("btn_save_pose"))
         btn_spose.clicked.connect(self.save_pose_dialog)
         pose_io_row.addWidget(btn_spose)
@@ -3235,20 +3928,33 @@ class Studio3DWorkspace(QWidget):
         # TAB 4: LIGHT & CAMERA
         tab_cam = QWidget()
         cam_lay = QVBoxLayout(tab_cam)
-        cam_lay.setContentsMargins(4, 4, 4, 4)
-        cam_lay.setSpacing(2 if compact else 4)
+        cam_lay.setContentsMargins(6, 6, 6, 6)
+        cam_lay.setSpacing(4)
 
-        cam_btn_row = QHBoxLayout()
+        tab_cam_pill = QFrame()
+        tab_cam_pill.setObjectName("StudioPillTrack")
+        cam_btn_row = QHBoxLayout(tab_cam_pill)
+        cam_btn_row.setContentsMargins(2, 2, 2, 2)
+        cam_btn_row.setSpacing(2)
+
         self.btn_tab_c1 = QPushButton(tr("btn_tab_c1_short") if compact else tr("btn_tab_c1_long"))
+        self.btn_tab_c1.setObjectName("SegBtn")
         self.btn_tab_c1.setCheckable(True)
         self.btn_tab_c1.clicked.connect(lambda: self.switch_camera(0))
         cam_btn_row.addWidget(self.btn_tab_c1)
 
         self.btn_tab_c2 = QPushButton(tr("btn_tab_c2_short") if compact else tr("btn_tab_c2_long"))
+        self.btn_tab_c2.setObjectName("SegBtn")
         self.btn_tab_c2.setCheckable(True)
         self.btn_tab_c2.clicked.connect(lambda: self.switch_camera(1))
         cam_btn_row.addWidget(self.btn_tab_c2)
-        cam_lay.addLayout(cam_btn_row)
+
+        self.btn_tab_c3 = QPushButton(tr("btn_tab_c3_short") if compact else tr("btn_tab_c3_long"))
+        self.btn_tab_c3.setObjectName("SegBtn")
+        self.btn_tab_c3.setCheckable(True)
+        self.btn_tab_c3.clicked.connect(lambda: self.switch_camera(2))
+        cam_btn_row.addWidget(self.btn_tab_c3)
+        cam_lay.addWidget(tab_cam_pill)
 
         self.sl_light_yaw = self._make_slider(cam_lay, tr("sl_light_yaw"), 0, 360, int(st.light_yaw), self.on_light_change)
         self.sl_light_pitch = self._make_slider(cam_lay, tr("sl_light_pitch"), -70, 89, int(st.light_pitch), self.on_light_change)
@@ -3256,9 +3962,12 @@ class Studio3DWorkspace(QWidget):
         self.sl_ambient = self._make_slider(cam_lay, tr("sl_ambient"), 5, 85, int(st.ambient_light * 100), self.on_light_change)
         self.sl_fov = self._make_slider(cam_lay, tr("sl_fov"), 15, 115, int(st.cam()["fov"]), self.on_fov_change)
 
-        cam_lay.addWidget(QLabel(tr("lbl_cam_fx")))
+        lbl_fx_sec = QLabel(tr("lbl_cam_fx"))
+        lbl_fx_sec.setObjectName("SectionTitle")
+        lbl_fx_sec.setStyleSheet("margin-top: 4px;")
+        cam_lay.addWidget(lbl_fx_sec)
         fx_preset_row = QHBoxLayout()
-        fx_preset_row.setSpacing(3)
+        fx_preset_row.setSpacing(4)
         for p_key, p_lbl in (
             ("standard", tr("preset_cam_std")),
             ("bokeh", tr("preset_cam_bokeh")),
@@ -3282,6 +3991,51 @@ class Studio3DWorkspace(QWidget):
         self.chk_autofocus.toggled.connect(self.on_autofocus_toggled)
         cam_lay.addWidget(self.chk_autofocus)
 
+        pov_card = QFrame()
+        pov_card.setObjectName("StudioCard")
+        pov_lay = QVBoxLayout(pov_card)
+        pov_lay.setContentsMargins(7, 6, 7, 7)
+        pov_lay.setSpacing(4)
+
+        lbl_pov = QLabel(tr("lbl_pov_section"))
+        lbl_pov.setObjectName("SectionTitle")
+        pov_lay.addWidget(lbl_pov)
+
+        pov_j_row = QHBoxLayout()
+        pov_j_row.addWidget(QLabel(tr("lbl_pov_joint")))
+        self.combo_pov_joint = QComboBox()
+        self.combo_pov_joint.currentIndexChanged.connect(self.on_pov_joint_changed)
+        pov_j_row.addWidget(self.combo_pov_joint, 1)
+        pov_lay.addLayout(pov_j_row)
+
+        c_pov = st.cameras[2]
+        self.chk_pov_hide_head = QCheckBox(tr("chk_pov_hide_head"))
+        self.chk_pov_hide_head.setChecked(bool(c_pov.get("pov_hide_head", True)))
+        self.chk_pov_hide_head.toggled.connect(self.on_pov_hide_head_toggled)
+        pov_lay.addWidget(self.chk_pov_hide_head)
+
+        self.sl_pov_fwd = self._make_slider(
+            pov_lay, tr("sl_pov_fwd"), -30, 60,
+            int(round(c_pov.get("pov_fwd", 0.12) * 100)),
+            self.on_pov_offset_change,
+        )
+        self.sl_pov_up = self._make_slider(
+            pov_lay, tr("sl_pov_up"), -30, 50,
+            int(round(c_pov.get("pov_up", 0.10) * 100)),
+            self.on_pov_offset_change,
+        )
+
+        pov_btn_row = QHBoxLayout()
+        pov_btn_row.setSpacing(4)
+        btn_pov_use = QPushButton(tr("btn_pov_use_active"))
+        btn_pov_use.clicked.connect(self.on_pov_use_active)
+        pov_btn_row.addWidget(btn_pov_use)
+        btn_pov_rst = QPushButton(tr("btn_pov_reset_look"))
+        btn_pov_rst.clicked.connect(self.on_pov_reset_look)
+        pov_btn_row.addWidget(btn_pov_rst)
+        pov_lay.addLayout(pov_btn_row)
+        cam_lay.addWidget(pov_card)
+
         self.chk_textures = QCheckBox(tr("chk_textures"))
         self.chk_textures.setChecked(st.show_textures)
         self.chk_textures.toggled.connect(self.on_show_textures_toggled)
@@ -3293,7 +4047,7 @@ class Studio3DWorkspace(QWidget):
         right_lay.addWidget(self.tabs, 1)
 
         fit_row = QHBoxLayout()
-        fit_row.setContentsMargins(0, 0, 0, 0)
+        fit_row.setContentsMargins(2, 0, 2, 0)
         fit_row.setSpacing(4)
         self.chk_fit_canvas = QCheckBox(tr("chk_fit_short") if compact else tr("chk_fit_long"))
         self.chk_fit_canvas.setChecked(st.fit_on_export)
@@ -3301,12 +4055,14 @@ class Studio3DWorkspace(QWidget):
         fit_row.addWidget(self.chk_fit_canvas, 1)
 
         lbl_sig = QLabel("by:tyisuscorp")
-        lbl_sig.setStyleSheet("color: rgba(165, 175, 190, 115); font-size: 9px; font-style: italic;")
+        lbl_sig.setObjectName("MutedLabel")
+        lbl_sig.setStyleSheet("font-style: italic;")
         lbl_sig.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         fit_row.addWidget(lbl_sig)
         right_lay.addLayout(fit_row)
 
         self.btn_render = QPushButton(tr("btn_render_short") if compact else tr("btn_render_long"))
+        self.btn_render.setObjectName("PrimaryCTA")
         self.btn_render.clicked.connect(self.send_to_canvas)
         right_lay.addWidget(self.btn_render)
 
@@ -3314,9 +4070,14 @@ class Studio3DWorkspace(QWidget):
             main_layout.addWidget(left_box)
             splitter = QSplitter(Qt.Vertical)
             splitter.setChildrenCollapsible(False)
-            splitter.addWidget(self.view_stack_host)
+            vp_frame = QFrame()
+            vp_frame.setObjectName("ViewportFrame")
+            vp_lay = QVBoxLayout(vp_frame)
+            vp_lay.setContentsMargins(2, 2, 2, 2)
+            vp_lay.addWidget(self.view_stack_host, 1)
+            splitter.addWidget(vp_frame)
             splitter.addWidget(right_box)
-            splitter.setSizes([210, 270])
+            splitter.setSizes([215, 275])
             main_layout.addWidget(splitter, 1)
         else:
             main_layout.addWidget(left_box, 1)
@@ -3344,7 +4105,15 @@ class Studio3DWorkspace(QWidget):
         _GLOBAL_SCENE.show_gizmo = bool(checked)
         _GLOBAL_SCENE.scene_changed.emit()
 
-    def _make_coord_control(self, parent_layout, label_text, min_v, max_v, default_v, step, decimals, suffix, callback):
+    def reset_pos_y_to_floor(self):
+        obj = self.current_obj()
+        if obj is None or obj.locked:
+            return
+        floor_y = -1.35 if obj.obj_type == "glb" else (-0.85 if obj.obj_type == "primitive" else 0.0)
+        self._set_coord_control(self.ctrl_py, floor_y)
+        self.on_pos_val(1, floor_y)
+
+    def _make_coord_control(self, parent_layout, label_text, min_v, max_v, default_v, step, decimals, suffix, callback, reset_callback=None):
         row = QHBoxLayout()
         row.setSpacing(3 if self.compact else 4)
         lbl = QLabel(label_text)
@@ -3367,7 +4136,8 @@ class Studio3DWorkspace(QWidget):
         spin.setMaximumWidth(56 if self.compact else 64)
 
         btn_rst = QPushButton("↺")
-        btn_rst.setMaximumWidth(20 if self.compact else 22)
+        btn_rst.setObjectName("IconPillBtn")
+        btn_rst.setFixedSize(22, 20)
         btn_rst.setToolTip(tr("tip_reset_val", default_v))
 
         def on_sl(ival):
@@ -3384,7 +4154,10 @@ class Studio3DWorkspace(QWidget):
             callback(fval)
 
         def on_rst():
-            spin.setValue(default_v)
+            if reset_callback is not None:
+                reset_callback()
+            else:
+                spin.setValue(default_v)
 
         sl.valueChanged.connect(on_sl)
         spin.valueChanged.connect(on_sp)
@@ -3593,7 +4366,13 @@ class Studio3DWorkspace(QWidget):
 
     def switch_camera(self, cam_idx):
         st = _GLOBAL_SCENE
-        st.active_cam_idx = cam_idx
+        st.active_cam_idx = cam_idx if cam_idx in (0, 1, 2) else 0
+        if st.active_cam_idx == 2:
+            pov_d = _build_pov_data(st, st.cameras[2])
+            if pov_d is not None:
+                st.hud_changed.emit(tr("hud_pov_active", pov_d["obj"].name, pov_d["joint_lbl"]))
+            else:
+                st.hud_changed.emit(tr("warn_pov_no_char"))
         st.scene_changed.emit()
 
     def sync_from_global_state(self):
@@ -3614,8 +4393,10 @@ class Studio3DWorkspace(QWidget):
 
         self.btn_cam1.setChecked(st.active_cam_idx == 0)
         self.btn_cam2.setChecked(st.active_cam_idx == 1)
+        self.btn_cam3.setChecked(st.active_cam_idx == 2)
         self.btn_tab_c1.setChecked(st.active_cam_idx == 0)
         self.btn_tab_c2.setChecked(st.active_cam_idx == 1)
+        self.btn_tab_c3.setChecked(st.active_cam_idx == 2)
 
         if self.layer_list.count() != len(st.objects):
             self.layer_list.clear()
@@ -3643,6 +4424,8 @@ class Studio3DWorkspace(QWidget):
             self.sl_focus_dist.setValue(int(round(cam.get("focus_dist", 3.2) * 100)))
             self.sl_chrom_ab.setValue(int(round(cam.get("chromatic_aberration", 0.0) * 100)))
             self.chk_autofocus.setChecked(bool(cam.get("auto_focus", True)))
+        if hasattr(self, "_sync_pov_controls"):
+            self._sync_pov_controls()
         self._sync_active_object_controls()
         self._populate_joint_combo()
 
@@ -3678,18 +4461,57 @@ class Studio3DWorkspace(QWidget):
         self.tabs.setCurrentIndex(2)
         st.scene_changed.emit()
 
-    def add_default_glb(self):
+    def _rebuild_add_menu(self):
+        m = self._add_menu
+        m.clear()
+        act_sec_c = m.addAction(tr("menu_sec_chars"))
+        act_sec_c.setEnabled(False)
+        m.addAction("🧍 " + tr("btn_doll_f_menu"), lambda _=False: self.add_mannequin("female"))
+        m.addAction("🧍 " + tr("btn_doll_m_menu"), lambda _=False: self.add_mannequin("male"))
+
+        asset_glbs = _list_asset_glbs()
+        if asset_glbs:
+            for fname, fpath in asset_glbs:
+                stem = os.path.splitext(fname)[0]
+                disp = tr("btn_base_glb_menu") if fname.lower() == "base_character.glb" else stem
+                m.addAction(
+                    f"🦴 {disp}",
+                    lambda _=False, p=fpath, nm=stem: self.add_glb_asset(p, nm),
+                )
+        else:
+            act_empty = m.addAction("🦴 " + tr("btn_base_glb_menu"))
+            act_empty.setEnabled(False)
+
+        m.addAction("📂 " + tr("btn_import_menu"), lambda _=False: self.load_obj_dialog())
+        m.addSeparator()
+        act_sec_p = m.addAction(tr("menu_sec_prims"))
+        act_sec_p.setEnabled(False)
+        for p_icon, shape, base_lbl in (
+            ("⬜", "box", tr("cube")),
+            ("⚪", "sphere", tr("sphere")),
+            ("🔺", "cone", tr("cone")),
+            ("🛢", "cylinder", tr("cylinder")),
+        ):
+            m.addAction(
+                f"{p_icon} {base_lbl}",
+                lambda _=False, s=shape, bl=base_lbl: self.add_primitive(s, bl),
+            )
+
+    def add_glb_asset(self, glb_path, display_name=None):
         st = _GLOBAL_SCENE
-        if not os.path.isfile(DEFAULT_GLB_PATH):
+        if not glb_path or not os.path.isfile(glb_path):
             QMessageBox.warning(self, tr("warn_glb_title"), tr("warn_default_glb_missing"))
             return
-        model = load_glb_model(DEFAULT_GLB_PATH)
+        model = load_glb_model(glb_path)
         if model is None:
             return
         if model.batches:
             idx = len(st.objects) + 1
-            label = tr("doll_glb_label", idx)
-            obj = SceneObject(label, "glb", glb_model=model, source_path=DEFAULT_GLB_PATH)
+            if display_name and os.path.basename(glb_path).lower() != "base_character.glb":
+                label = f"{display_name} #{idx}"
+            else:
+                label = tr("doll_glb_label", idx)
+            obj = SceneObject(label, "glb", glb_model=model, source_path=glb_path)
             obj.pos = [0.65 if len(st.objects) > 0 else 0.0, -1.35, 0.0]
             st.objects.append(obj)
             st.active_idx = len(st.objects) - 1
@@ -3702,6 +4524,9 @@ class Studio3DWorkspace(QWidget):
             st.scene_changed.emit()
         elif getattr(model, "error_msg", None):
             QMessageBox.warning(self, tr("warn_glb_title"), model.error_msg)
+
+    def add_default_glb(self):
+        self.add_glb_asset(_resolve_default_glb_path())
 
     def add_primitive(self, shape, label_base):
         st = _GLOBAL_SCENE
@@ -3924,6 +4749,95 @@ class Studio3DWorkspace(QWidget):
             return
         obj.mannequin.apply_preset(preset)
         self.on_layer_row_changed(_GLOBAL_SCENE.active_idx)
+
+    def _sync_pov_controls(self):
+        if not hasattr(self, "combo_pov_joint"):
+            return
+        st = _GLOBAL_SCENE
+        cam_pov = st.cameras[2]
+        self.chk_pov_hide_head.setChecked(bool(cam_pov.get("pov_hide_head", True)))
+        self.sl_pov_fwd.setValue(int(round(float(cam_pov.get("pov_fwd", 0.12)) * 100)))
+        self.sl_pov_up.setValue(int(round(float(cam_pov.get("pov_up", 0.10)) * 100)))
+
+        _, target_obj = _resolve_pov_target(st, cam_pov, require_cam3=False)
+        self.combo_pov_joint.blockSignals(True)
+        self.combo_pov_joint.clear()
+        sel_idx = -1
+        want_j = str(cam_pov.get("pov_joint", "") or "")
+        if target_obj is not None:
+            if target_obj.obj_type == "mannequin" and target_obj.mannequin is not None:
+                jmats, _ = target_obj.mannequin.evaluate_skeleton()
+                for j_id in jmats.keys():
+                    self.combo_pov_joint.addItem(j_id, j_id)
+                if want_j:
+                    sel_idx = self.combo_pov_joint.findData(want_j)
+                if sel_idx < 0:
+                    sel_idx = self.combo_pov_joint.findData("head")
+            elif target_obj.obj_type == "glb" and target_obj.glb_model is not None and target_obj.glb_model.is_rigged:
+                for _, j_name in target_obj.glb_model.joint_list:
+                    self.combo_pov_joint.addItem(j_name, j_name)
+                if want_j:
+                    sel_idx = self.combo_pov_joint.findData(want_j)
+                if sel_idx < 0:
+                    auto_j = _detect_pov_head_joint(target_obj)
+                    if auto_j:
+                        sel_idx = self.combo_pov_joint.findData(auto_j)
+        if sel_idx >= 0:
+            self.combo_pov_joint.setCurrentIndex(sel_idx)
+        self.combo_pov_joint.blockSignals(False)
+
+        has_char = target_obj is not None and self.combo_pov_joint.count() > 0
+        self.combo_pov_joint.setEnabled(has_char)
+        self.chk_pov_hide_head.setEnabled(has_char)
+        self.sl_pov_fwd.setEnabled(has_char)
+        self.sl_pov_up.setEnabled(has_char)
+
+    def _bind_pov_to_obj(self, cam_pov, obj):
+        cam_pov["pov_obj_name"] = obj.name
+        cam_pov["pov_joint"] = str(_detect_pov_head_joint(obj) or "")
+        cam_pov["pov_yaw"] = 0.0
+        cam_pov["pov_pitch"] = 0.0
+
+    def on_pov_use_active(self):
+        st = _GLOBAL_SCENE
+        obj = self.current_obj()
+        if not _is_pov_capable(obj):
+            QMessageBox.information(self, tr("lbl_pov_section"), tr("warn_pov_no_char"))
+            return
+        self._bind_pov_to_obj(st.cameras[2], obj)
+        self.switch_camera(2)
+
+    def on_pov_joint_changed(self, idx):
+        if self._updating_ui or idx < 0:
+            return
+        j_val = self.combo_pov_joint.itemData(idx)
+        if j_val is None:
+            return
+        _GLOBAL_SCENE.cameras[2]["pov_joint"] = str(j_val)
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_pov_hide_head_toggled(self, checked):
+        if self._updating_ui:
+            return
+        _GLOBAL_SCENE.cameras[2]["pov_hide_head"] = bool(checked)
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_pov_offset_change(self, _=None):
+        if self._updating_ui:
+            return
+        cam_pov = _GLOBAL_SCENE.cameras[2]
+        cam_pov["pov_fwd"] = self.sl_pov_fwd.value() / 100.0
+        cam_pov["pov_up"] = self.sl_pov_up.value() / 100.0
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def on_pov_reset_look(self):
+        st = _GLOBAL_SCENE
+        st.cameras[2]["pov_yaw"] = 0.0
+        st.cameras[2]["pov_pitch"] = 0.0
+        if st.active_cam_idx != 2:
+            self.switch_camera(2)
+        else:
+            st.scene_changed.emit()
 
     def on_body_morph(self):
         if self._updating_ui:
@@ -4242,8 +5156,10 @@ class Studio3DWorkspace(QWidget):
 class Studio3DDialog(QDialog):
     def __init__(self):
         super().__init__()
+        self.setObjectName("Studio3DDialog")
         self.setWindowTitle(tr("win_title"))
-        self.resize(1080, 720)
+        self.resize(1100, 730)
+        self.setStyleSheet(f'QDialog#Studio3DDialog {{ background-color: {STUDIO_THEME["bg"]}; }}')
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
         self.workspace = Studio3DWorkspace(self, compact=False)

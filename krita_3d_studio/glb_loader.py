@@ -673,6 +673,8 @@ class GlbModel:
         self.morph_defaults = {nm: float(m_defs.get(nm, 0.0)) for nm in self.morph_list}
         self.morph_weights = {nm: self.morph_defaults[nm] for nm in self.morph_list}
         self.has_morphs = len(self.morph_list) > 0
+        self._hidden_joint = None
+        self._hidden_joint_set = set()
         self.joint_radius = 0.011
 
         if self.prim_records:
@@ -711,6 +713,40 @@ class GlbModel:
             dists.sort()
             med = dists[len(dists) // 2]
             self.joint_radius = max(0.007, min(0.014, med * 0.08))
+
+    def set_hidden_joint(self, j_idx):
+        target = int(j_idx) if j_idx is not None else None
+        if target != getattr(self, "_hidden_joint", None):
+            self._hidden_joint = target
+            hset = set()
+            if target is not None:
+                hset.add(target)
+                face_keys = (
+                    "head", "cabeza", "skull", "craneo", "cráneo",
+                    "eye", "ojo", "jaw", "mandib", "teeth", "diente",
+                    "tongue", "lengua", "hair", "pelo", "cabello",
+                    "ear", "oreja", "brow", "ceja", "lash", "pestan",
+                    "lip", "labio", "nose", "nariz", "face", "cara",
+                    "_end", ".end",
+                )
+                jname_map = {jid: jnm for jid, jnm in getattr(self, "joint_list", [])}
+                n_nodes = len(self.nodes_parent)
+                changed = True
+                while changed:
+                    changed = False
+                    for nid in range(n_nodes):
+                        if nid in hset:
+                            continue
+                        pid = self.nodes_parent[nid]
+                        if pid in hset:
+                            nm = str(jname_map.get(nid, "")).lower()
+                            if any(k in nm for k in face_keys):
+                                hset.add(nid)
+                                changed = True
+            self._hidden_joint_set = hset
+            self._cached_batches = None
+            self._cached_batches_ver = -1
+            self.pose_version += 1
 
     def mark_pose_dirty(self):
         self.pose_version += 1
@@ -1038,9 +1074,42 @@ class GlbModel:
                     verts_flat[base + 6] = u
                     verts_flat[base + 7] = tv
 
+            batch_indices = indices
+            hset = getattr(self, "_hidden_joint_set", None)
+            if (
+                hset
+                and skin_idx is not None
+                and influences is not None
+                and 0 <= skin_idx < len(self.skins_data)
+            ):
+                skin_nodes = self.skins_data[skin_idx][0]
+                n_sn = len(skin_nodes)
+                n_inf = len(influences)
+                kept = []
+                for t in range(0, len(indices) - 2, 3):
+                    i0, i1, i2 = indices[t], indices[t + 1], indices[t + 2]
+                    hide_tri = False
+                    for vi in (i0, i1, i2):
+                        if 0 <= vi < n_inf:
+                            inf_v = influences[vi]
+                            dom_w = 0.0
+                            dom_jn = -1
+                            for j_k, w in inf_v:
+                                if w > dom_w:
+                                    dom_w = w
+                                    dom_jn = skin_nodes[j_k] if 0 <= j_k < n_sn else -1
+                            if dom_jn in hset and dom_w >= 0.45:
+                                hide_tri = True
+                                break
+                    if not hide_tri:
+                        kept.append(i0)
+                        kept.append(i1)
+                        kept.append(i2)
+                batch_indices = kept
+
             batches_out.append({
                 "vertices": verts_flat,
-                "indices": indices,
+                "indices": batch_indices,
                 "base_color": base_color,
                 "image_idx": image_idx,
             })
