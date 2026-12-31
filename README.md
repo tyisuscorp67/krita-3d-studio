@@ -5,6 +5,15 @@
 
 ---
 
+## 🎨 Compatibility with Krita Simple Mode / Compatibilidad con Simple Mode
+This addon was designed to integrate seamlessly with **[Krita Simple Mode](https://github.com/tyisuscorp67/krita-simple-mode)**:
+- **Matching Visual Aesthetics:** Built with the same dark capsule UI design, clean borders, and warm amber accents (`#c97318`).
+- **Integration API & Theme Hooks:** Exports `STUDIO_THEME`, `apply_studio_theme()`, `create_studio_workspace()`, and `open_3d_studio_window()` so Simple Mode can embed the 3D canvas or launch the floating studio window directly from its toolbar.
+
+> *Este complemento fue diseñado para integrarse a la perfección con **[Krita Simple Mode](https://github.com/tyisuscorp67/krita-simple-mode)**: comparte la misma estética visual de cápsulas oscuras con acento ámbar y expone funciones listas para incrustar el visor 3D o abrir la ventana del estudio desde la interfaz de Simple Mode.*
+
+---
+
 ## Features / Características
 - **Mannequins & Models:** Procedural articulated male/female mannequins, `.OBJ` meshes, and rigged `.GLB` characters with morph targets (Shape Keys) and textures.
 - **Dynamic `assets/` folder:** Drop any `.glb` or `.gltf` file into `krita_3d_studio/assets/` and it will automatically appear in the **+ Add (`+ Añadir`)** menu.
