@@ -80,6 +80,14 @@ _STRINGS = {
         "doll_f_init": "Muñeco F #1",
         "doll_f_label": "Muñeco F #{0}",
         "doll_m_label": "Muñeco M #{0}",
+        "doll_glb_label": "Muñeco Base GLB #{0}",
+        "btn_base_glb_short": "+ Base",
+        "btn_base_glb_long": "+ Muñeco GLB",
+        "tip_base_glb": "Añade el maniquí base incluido con controles de forma (Shape Keys)",
+        "lbl_glb_morphs": "Shape Keys del modelo (.GLB)",
+        "lbl_no_morphs": "Este objeto no tiene controles de forma (Shape Keys). Selecciona un maniquí o un .GLB exportado con Shape Keys.",
+        "btn_reset_morphs": "Restablecer forma",
+        "warn_default_glb_missing": "No se encontró el archivo base en krita_3d_studio/assets/base_character.glb.",
         "default_obj": "Objeto",
         "cube": "Cubo",
         "sphere": "Esfera",
@@ -229,6 +237,14 @@ _STRINGS = {
         "doll_f_init": "Mannequin F #1",
         "doll_f_label": "Mannequin F #{0}",
         "doll_m_label": "Mannequin M #{0}",
+        "doll_glb_label": "Base GLB Mannequin #{0}",
+        "btn_base_glb_short": "+ Base",
+        "btn_base_glb_long": "+ GLB Base",
+        "tip_base_glb": "Add the bundled base mannequin with Shape Key controls",
+        "lbl_glb_morphs": "Model Shape Keys (.GLB)",
+        "lbl_no_morphs": "This object has no shape controls (Shape Keys). Select a mannequin or a .GLB exported with Shape Keys.",
+        "btn_reset_morphs": "Reset shape",
+        "warn_default_glb_missing": "Bundled base model not found at krita_3d_studio/assets/base_character.glb.",
         "default_obj": "Object",
         "cube": "Cube",
         "sphere": "Sphere",
@@ -778,6 +794,70 @@ void main() {
 """
 
 
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+ASSETS_DIR = os.path.join(PLUGIN_DIR, "assets")
+DEFAULT_GLB_PATH = os.path.join(ASSETS_DIR, "base_character.glb")
+
+_MORPH_LABELS_ES = {
+    "pecho": "Pecho",
+    "muslos": "Muslos",
+    "gluteos": "Glúteos",
+    "caderas": "Caderas",
+    "cintura": "Cintura",
+    "brazos": "Brazos",
+    "hombros": "Hombros",
+    "piernas": "Piernas",
+    "chest": "Pecho",
+    "thighs": "Muslos",
+    "glutes": "Glúteos",
+}
+_MORPH_LABELS_EN = {
+    "pecho": "Chest",
+    "muslos": "Thighs",
+    "gluteos": "Glutes",
+    "caderas": "Hips",
+    "cintura": "Waist",
+    "brazos": "Arms",
+    "hombros": "Shoulders",
+    "piernas": "Legs",
+    "chest": "Chest",
+    "thighs": "Thighs",
+    "glutes": "Glutes",
+}
+
+
+def _to_portable_path(p):
+    if not p:
+        return p
+    try:
+        ap = os.path.abspath(p)
+        aa = os.path.abspath(ASSETS_DIR)
+        if os.path.commonpath([ap, aa]) == aa:
+            return "asset://" + os.path.relpath(ap, aa).replace("\\", "/")
+    except Exception:
+        pass
+    return p
+
+
+def _resolve_portable_path(p):
+    if isinstance(p, str) and p.startswith("asset://"):
+        rel = p[len("asset://"):].replace("/", os.sep)
+        return os.path.join(ASSETS_DIR, rel)
+    return p
+
+
+def _clear_qt_layout(lay):
+    while lay.count():
+        item = lay.takeAt(0)
+        w = item.widget()
+        sub = item.layout()
+        if w is not None:
+            w.setParent(None)
+            w.deleteLater()
+        elif sub is not None:
+            _clear_qt_layout(sub)
+
+
 class SceneObject:
     def __init__(self, name, obj_type, prim_shape="box", interleaved_data=None, mannequin=None, color=(0.82, 0.85, 0.90), source_path=None, glb_model=None):
         self.name = name
@@ -825,6 +905,8 @@ class SceneObject:
                 new_glb = load_glb_model(self.source_path)
                 if new_glb is not None and new_glb.is_rigged and self.glb_model.is_rigged:
                     new_glb.pose_from_dict(self.glb_model.pose_to_dict())
+                if new_glb is not None and getattr(new_glb, "has_morphs", False) and getattr(self.glb_model, "has_morphs", False):
+                    new_glb.morphs_from_dict(self.glb_model.morphs_to_dict())
             if new_glb is None:
                 new_glb = copy.deepcopy(self.glb_model)
 
@@ -865,7 +947,7 @@ class SceneObject:
             "obj_type": self.obj_type,
             "prim_shape": self.prim_shape,
             "color": [float(c) for c in self.color],
-            "source_path": self.source_path,
+            "source_path": _to_portable_path(self.source_path),
             "locked": bool(self.locked),
             "visible": bool(self.visible),
             "pos": [float(v) for v in self.pos],
@@ -874,8 +956,11 @@ class SceneObject:
         }
         if self.obj_type == "mannequin" and self.mannequin is not None:
             d["mannequin"] = self.mannequin.to_dict()
-        elif self.obj_type == "glb" and self.glb_model is not None and self.glb_model.is_rigged:
-            d["glb_pose"] = self.glb_model.pose_to_dict()
+        elif self.obj_type == "glb" and self.glb_model is not None:
+            if self.glb_model.is_rigged:
+                d["glb_pose"] = self.glb_model.pose_to_dict()
+            if getattr(self.glb_model, "has_morphs", False):
+                d["glb_morphs"] = self.glb_model.morphs_to_dict()
         return d
 
 
@@ -1000,7 +1085,7 @@ class SharedSceneState(QObject):
                 new_objects.append(obj)
 
             elif otype == "glb":
-                spath = item.get("source_path")
+                spath = _resolve_portable_path(item.get("source_path"))
                 if not spath or not os.path.exists(spath):
                     missing_files.append(spath or name)
                     continue
@@ -1008,6 +1093,8 @@ class SharedSceneState(QObject):
                 if model and model.batches:
                     if model.is_rigged and "glb_pose" in item:
                         model.pose_from_dict(item["glb_pose"])
+                    if getattr(model, "has_morphs", False) and "glb_morphs" in item:
+                        model.morphs_from_dict(item["glb_morphs"])
                     obj = SceneObject(name, "glb", glb_model=model, color=col, source_path=spath)
                     obj.pos = pos
                     obj.rot = rot
@@ -2871,6 +2958,12 @@ class Studio3DWorkspace(QWidget):
         btn_m.clicked.connect(lambda: self.add_mannequin("male"))
         top_row.addWidget(btn_m)
 
+        btn_base_glb = QPushButton(tr("btn_base_glb_short") if compact else tr("btn_base_glb_long"))
+        btn_base_glb.setToolTip(tr("tip_base_glb"))
+        btn_base_glb.clicked.connect(self.add_default_glb)
+        btn_base_glb.setEnabled(os.path.isfile(DEFAULT_GLB_PATH))
+        top_row.addWidget(btn_base_glb)
+
         btn_obj = QPushButton("+ OBJ/GLB" if compact else "+ .OBJ / .GLB")
         btn_obj.clicked.connect(self.load_obj_dialog)
         top_row.addWidget(btn_obj)
@@ -3042,6 +3135,11 @@ class Studio3DWorkspace(QWidget):
         body_lay.setContentsMargins(4, 4, 4, 4)
         body_lay.setSpacing(2 if compact else 4)
 
+        self.mannequin_body_box = QWidget()
+        m_body_lay = QVBoxLayout(self.mannequin_body_box)
+        m_body_lay.setContentsMargins(0, 0, 0, 0)
+        m_body_lay.setSpacing(2 if compact else 4)
+
         p_row = QHBoxLayout()
         b_pf = QPushButton(tr("btn_base_f"))
         b_pf.clicked.connect(lambda: self.apply_body_preset("female"))
@@ -3049,15 +3147,31 @@ class Studio3DWorkspace(QWidget):
         b_pm = QPushButton(tr("btn_base_m"))
         b_pm.clicked.connect(lambda: self.apply_body_preset("male"))
         p_row.addWidget(b_pm)
-        body_lay.addLayout(p_row)
+        m_body_lay.addLayout(p_row)
 
-        self.sl_height = self._make_slider(body_lay, tr("sl_height"), 75, 125, 98, self.on_body_morph)
-        self.sl_shoulders = self._make_slider(body_lay, tr("sl_shoulders"), 65, 145, 85, self.on_body_morph)
-        self.sl_hips = self._make_slider(body_lay, tr("sl_hips"), 70, 145, 115, self.on_body_morph)
-        self.sl_chest = self._make_slider(body_lay, tr("sl_chest"), 0, 120, 62, self.on_body_morph)
-        self.sl_bulk = self._make_slider(body_lay, tr("sl_bulk"), 60, 135, 84, self.on_body_morph)
-        self.sl_thighs = self._make_slider(body_lay, tr("sl_thighs"), 60, 165, 100, self.on_body_morph)
-        self.sl_shins = self._make_slider(body_lay, tr("sl_shins"), 60, 165, 100, self.on_body_morph)
+        self.sl_height = self._make_slider(m_body_lay, tr("sl_height"), 75, 125, 98, self.on_body_morph)
+        self.sl_shoulders = self._make_slider(m_body_lay, tr("sl_shoulders"), 65, 145, 85, self.on_body_morph)
+        self.sl_hips = self._make_slider(m_body_lay, tr("sl_hips"), 70, 145, 115, self.on_body_morph)
+        self.sl_chest = self._make_slider(m_body_lay, tr("sl_chest"), 0, 120, 62, self.on_body_morph)
+        self.sl_bulk = self._make_slider(m_body_lay, tr("sl_bulk"), 60, 135, 84, self.on_body_morph)
+        self.sl_thighs = self._make_slider(m_body_lay, tr("sl_thighs"), 60, 165, 100, self.on_body_morph)
+        self.sl_shins = self._make_slider(m_body_lay, tr("sl_shins"), 60, 165, 100, self.on_body_morph)
+        body_lay.addWidget(self.mannequin_body_box)
+
+        self.glb_morph_box = QWidget()
+        self.glb_morph_lay = QVBoxLayout(self.glb_morph_box)
+        self.glb_morph_lay.setContentsMargins(0, 0, 0, 0)
+        self.glb_morph_lay.setSpacing(2 if compact else 4)
+        self.glb_morph_sliders = {}
+        self._glb_morph_sig = None
+        self.glb_morph_box.setVisible(False)
+        body_lay.addWidget(self.glb_morph_box)
+
+        self.lbl_no_morphs = QLabel(tr("lbl_no_morphs"))
+        self.lbl_no_morphs.setWordWrap(True)
+        self.lbl_no_morphs.setVisible(False)
+        body_lay.addWidget(self.lbl_no_morphs)
+
         body_lay.addStretch(1)
         self.tabs.addTab(self._wrap_tab(tab_body), tr("tab_body"))
 
@@ -3564,6 +3678,31 @@ class Studio3DWorkspace(QWidget):
         self.tabs.setCurrentIndex(2)
         st.scene_changed.emit()
 
+    def add_default_glb(self):
+        st = _GLOBAL_SCENE
+        if not os.path.isfile(DEFAULT_GLB_PATH):
+            QMessageBox.warning(self, tr("warn_glb_title"), tr("warn_default_glb_missing"))
+            return
+        model = load_glb_model(DEFAULT_GLB_PATH)
+        if model is None:
+            return
+        if model.batches:
+            idx = len(st.objects) + 1
+            label = tr("doll_glb_label", idx)
+            obj = SceneObject(label, "glb", glb_model=model, source_path=DEFAULT_GLB_PATH)
+            obj.pos = [0.65 if len(st.objects) > 0 else 0.0, -1.35, 0.0]
+            st.objects.append(obj)
+            st.active_idx = len(st.objects) - 1
+            if getattr(model, "has_morphs", False):
+                self.tabs.setCurrentIndex(1)
+            elif model.is_rigged:
+                self.tabs.setCurrentIndex(2)
+            else:
+                self.tabs.setCurrentIndex(0)
+            st.scene_changed.emit()
+        elif getattr(model, "error_msg", None):
+            QMessageBox.warning(self, tr("warn_glb_title"), model.error_msg)
+
     def add_primitive(self, shape, label_base):
         st = _GLOBAL_SCENE
         idx = len(st.objects) + 1
@@ -3696,6 +3835,9 @@ class Studio3DWorkspace(QWidget):
         self._set_coord_control(self.ctrl_sz, obj.scale_xyz[2])
 
         if obj.obj_type == "mannequin" and obj.mannequin is not None:
+            self.mannequin_body_box.setVisible(True)
+            self.glb_morph_box.setVisible(False)
+            self.lbl_no_morphs.setVisible(False)
             m = obj.mannequin
             self.sl_height.setValue(int(round(m.height * 100)))
             self.sl_shoulders.setValue(int(round(m.shoulders * 100)))
@@ -3704,6 +3846,15 @@ class Studio3DWorkspace(QWidget):
             self.sl_bulk.setValue(int(round(m.bulk * 100)))
             self.sl_thighs.setValue(int(round(m.thigh_bulk * 100)))
             self.sl_shins.setValue(int(round(m.shin_bulk * 100)))
+        elif obj.obj_type == "glb" and obj.glb_model is not None and getattr(obj.glb_model, "has_morphs", False):
+            self.mannequin_body_box.setVisible(False)
+            self.lbl_no_morphs.setVisible(False)
+            self.glb_morph_box.setVisible(True)
+            self._sync_glb_morph_controls(obj.glb_model)
+        else:
+            self.mannequin_body_box.setVisible(False)
+            self.glb_morph_box.setVisible(False)
+            self.lbl_no_morphs.setVisible(True)
 
     def on_layer_row_changed(self, row):
         if self._updating_ui or row < 0:
@@ -3789,6 +3940,68 @@ class Studio3DWorkspace(QWidget):
         m.thigh_bulk = self.sl_thighs.value() / 100.0
         m.shin_bulk = self.sl_shins.value() / 100.0
         m.mark_morph_dirty()
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def _format_morph_label(self, raw_name):
+        key = raw_name.strip().lower()
+        cmap = _MORPH_LABELS_EN if tr("tab_body") == "Body" else _MORPH_LABELS_ES
+        if key in cmap:
+            return cmap[key]
+        clean = raw_name.replace("_", " ").replace(".", " ").strip()
+        return clean.capitalize() if clean else raw_name
+
+    def _sync_glb_morph_controls(self, model):
+        sig = tuple(model.morph_list)
+        if sig != self._glb_morph_sig:
+            _clear_qt_layout(self.glb_morph_lay)
+            self.glb_morph_sliders = {}
+            hdr = QLabel(tr("lbl_glb_morphs"))
+            hdr.setStyleSheet("font-weight: bold;")
+            self.glb_morph_lay.addWidget(hdr)
+            for nm in model.morph_list:
+                cur_w = float(model.morph_weights.get(nm, 0.0))
+                init_pct = int(round(max(0.0, min(1.0, cur_w)) * 100))
+                lbl_txt = self._format_morph_label(nm)
+                sl = self._make_slider(
+                    self.glb_morph_lay,
+                    lbl_txt,
+                    0,
+                    100,
+                    init_pct,
+                    lambda _v=0, mname=nm: self.on_glb_morph_changed(mname),
+                )
+                self.glb_morph_sliders[nm] = sl
+            btn_rst = QPushButton(tr("btn_reset_morphs"))
+            btn_rst.clicked.connect(self.reset_glb_morphs)
+            self.glb_morph_lay.addWidget(btn_rst)
+            self._glb_morph_sig = sig
+        else:
+            for nm, sl in self.glb_morph_sliders.items():
+                cur_w = float(model.morph_weights.get(nm, 0.0))
+                sl.setValue(int(round(max(0.0, min(1.0, cur_w)) * 100)))
+
+    def on_glb_morph_changed(self, name):
+        if self._updating_ui:
+            return
+        obj = self.current_obj()
+        if obj is None or obj.obj_type != "glb" or obj.glb_model is None or obj.locked:
+            return
+        sl = self.glb_morph_sliders.get(name)
+        if sl is None:
+            return
+        obj.glb_model.set_morph_weight(name, sl.value() / 100.0)
+        _GLOBAL_SCENE.scene_changed.emit()
+
+    def reset_glb_morphs(self):
+        obj = self.current_obj()
+        if obj is None or obj.obj_type != "glb" or obj.glb_model is None or obj.locked:
+            return
+        obj.glb_model.reset_morphs()
+        self._updating_ui = True
+        for nm, sl in self.glb_morph_sliders.items():
+            dv = float(obj.glb_model.morph_defaults.get(nm, 0.0))
+            sl.setValue(int(round(max(0.0, min(1.0, dv)) * 100)))
+        self._updating_ui = False
         _GLOBAL_SCENE.scene_changed.emit()
 
     def on_viewport_joint_selected(self, j_id):

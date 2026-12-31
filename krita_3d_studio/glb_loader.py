@@ -216,25 +216,119 @@ def _read_vec3_accessor(gltf, bin_chunk, acc_idx):
     if acc_idx is None or acc_idx < 0 or acc_idx >= len(accessors):
         return []
     acc = accessors[acc_idx]
-    bv_idx = acc.get("bufferView")
-    if bv_idx is None or bv_idx < 0 or bv_idx >= len(buffer_views):
+    count = int(acc.get("count", 0) or 0)
+    if count <= 0 or acc.get("componentType", 5126) != 5126:
         return []
-    bv = buffer_views[bv_idx]
-    base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    stride = bv.get("byteStride", 0) or 12
-    count = acc.get("count", 0)
-    end_limit = len(bin_chunk) - 12
 
+    bv_idx = acc.get("bufferView")
+    sparse = acc.get("sparse")
     pts = []
-    for i in range(count):
-        off = base + i * stride
-        if off < 0 or off > end_limit:
-            break
-        x, y, z = struct.unpack_from("<fff", bin_chunk, off)
-        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
-            x, y, z = 0.0, 0.0, 0.0
-        pts.append((x, y, z))
+
+    if bv_idx is not None and 0 <= bv_idx < len(buffer_views):
+        bv = buffer_views[bv_idx]
+        base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        stride = bv.get("byteStride", 0) or 12
+        end_limit = len(bin_chunk) - 12
+        for i in range(count):
+            off = base + i * stride
+            if off < 0 or off > end_limit:
+                break
+            x, y, z = struct.unpack_from("<fff", bin_chunk, off)
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                x, y, z = 0.0, 0.0, 0.0
+            pts.append((x, y, z))
+    elif isinstance(sparse, dict):
+        pts = [(0.0, 0.0, 0.0)] * count
+    else:
+        return []
+
+    if isinstance(sparse, dict):
+        sp_count = int(sparse.get("count", 0) or 0)
+        sp_idx = sparse.get("indices") or {}
+        sp_val = sparse.get("values") or {}
+        i_bv_idx = sp_idx.get("bufferView")
+        v_bv_idx = sp_val.get("bufferView")
+        fmt_map = {5121: ("<B", 1), 5123: ("<H", 2), 5125: ("<I", 4)}
+        idx_ct = sp_idx.get("componentType", 5123)
+        if (
+            sp_count > 0
+            and idx_ct in fmt_map
+            and i_bv_idx is not None
+            and 0 <= i_bv_idx < len(buffer_views)
+            and v_bv_idx is not None
+            and 0 <= v_bv_idx < len(buffer_views)
+        ):
+            i_fmt, i_sz = fmt_map[idx_ct]
+            i_bv = buffer_views[i_bv_idx]
+            v_bv = buffer_views[v_bv_idx]
+            i_base = i_bv.get("byteOffset", 0) + sp_idx.get("byteOffset", 0)
+            v_base = v_bv.get("byteOffset", 0) + sp_val.get("byteOffset", 0)
+            v_stride = v_bv.get("byteStride", 0) or 12
+            i_limit = len(bin_chunk) - i_sz
+            v_limit = len(bin_chunk) - 12
+            n_pts = len(pts)
+            for k in range(sp_count):
+                i_off = i_base + k * i_sz
+                v_off = v_base + k * v_stride
+                if i_off < 0 or i_off > i_limit or v_off < 0 or v_off > v_limit:
+                    break
+                vi = struct.unpack_from(i_fmt, bin_chunk, i_off)[0]
+                if 0 <= vi < n_pts:
+                    x, y, z = struct.unpack_from("<fff", bin_chunk, v_off)
+                    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                        x, y, z = 0.0, 0.0, 0.0
+                    pts[vi] = (x, y, z)
     return pts
+
+
+def _extract_morph_targets(gltf, bin_chunk, mesh, prim, vert_count):
+    targets = prim.get("targets") or []
+    if not targets:
+        return [], []
+    raw_names = (mesh.get("extras") or {}).get("targetNames") or []
+    raw_weights = mesh.get("weights") or []
+    out_targets = []
+    out_defaults = []
+    for ti, tgt in enumerate(targets):
+        if ti < len(raw_names) and raw_names[ti]:
+            t_name = str(raw_names[ti]).strip()
+        else:
+            t_name = f"Shape {ti + 1}"
+        if not t_name:
+            t_name = f"Shape {ti + 1}"
+
+        pos_deltas = []
+        if "POSITION" in tgt:
+            p_list = _read_vec3_accessor(gltf, bin_chunk, tgt["POSITION"])
+            for vi in range(min(len(p_list), vert_count)):
+                dx, dy, dz = p_list[vi]
+                if dx * dx + dy * dy + dz * dz > 1e-12:
+                    pos_deltas.append((vi, dx, dy, dz))
+
+        norm_deltas = []
+        if "NORMAL" in tgt:
+            n_list = _read_vec3_accessor(gltf, bin_chunk, tgt["NORMAL"])
+            for vi in range(min(len(n_list), vert_count)):
+                dx, dy, dz = n_list[vi]
+                if dx * dx + dy * dy + dz * dz > 1e-12:
+                    norm_deltas.append((vi, dx, dy, dz))
+
+        def_w = 0.0
+        if ti < len(raw_weights):
+            try:
+                dw = float(raw_weights[ti])
+                if math.isfinite(dw):
+                    def_w = max(0.0, min(1.0, dw))
+            except (TypeError, ValueError):
+                def_w = 0.0
+
+        out_targets.append({
+            "name": t_name,
+            "pos_deltas": pos_deltas,
+            "norm_deltas": norm_deltas,
+        })
+        out_defaults.append((t_name, def_w))
+    return out_targets, out_defaults
 
 
 def _read_vec2_accessor(gltf, bin_chunk, acc_idx):
@@ -523,6 +617,8 @@ class GlbModel:
         skins_data=None,
         joint_list=None,
         norm_params=None,
+        morph_list=None,
+        morph_defaults=None,
         error_msg=None,
     ):
         self.name = name
@@ -572,6 +668,11 @@ class GlbModel:
         self._cached_joints_ver = -1
         self._cached_world_mats = None
         self._cached_wm_ver = -1
+        self.morph_list = list(morph_list) if morph_list else []
+        m_defs = morph_defaults or {}
+        self.morph_defaults = {nm: float(m_defs.get(nm, 0.0)) for nm in self.morph_list}
+        self.morph_weights = {nm: self.morph_defaults[nm] for nm in self.morph_list}
+        self.has_morphs = len(self.morph_list) > 0
         self.joint_radius = 0.011
 
         if self.prim_records:
@@ -662,6 +763,44 @@ class GlbModel:
                 self.joint_pos_offset[j_idx] = [float(v) for v in pos_by_name[j_name]]
             elif str(j_idx) in pos_by_idx and len(pos_by_idx[str(j_idx)]) == 3:
                 self.joint_pos_offset[j_idx] = [float(v) for v in pos_by_idx[str(j_idx)]]
+        self.mark_pose_dirty()
+
+    def morphs_to_dict(self):
+        return {nm: float(self.morph_weights.get(nm, 0.0)) for nm in self.morph_list}
+
+    def morphs_from_dict(self, data):
+        if not isinstance(data, dict):
+            return
+        changed = False
+        for nm in self.morph_list:
+            if nm in data:
+                try:
+                    val = float(data[nm])
+                    if math.isfinite(val):
+                        self.morph_weights[nm] = max(0.0, min(1.0, val))
+                        changed = True
+                except (TypeError, ValueError):
+                    pass
+        if changed:
+            self.mark_pose_dirty()
+
+    def set_morph_weight(self, name, value):
+        if name not in self.morph_weights:
+            return
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(v):
+            return
+        v = max(0.0, min(1.0, v))
+        if abs(self.morph_weights[name] - v) > 1e-6:
+            self.morph_weights[name] = v
+            self.mark_pose_dirty()
+
+    def reset_morphs(self):
+        for nm in self.morph_list:
+            self.morph_weights[nm] = float(self.morph_defaults.get(nm, 0.0))
         self.mark_pose_dirty()
 
     def _evaluate_world_matrices(self):
@@ -811,6 +950,25 @@ class GlbModel:
             influences = rec["influences"]
 
             n_verts = len(pos_list)
+            m_targets = rec.get("morph_targets")
+            if m_targets and self.morph_weights:
+                active_mt = []
+                for mt in m_targets:
+                    mw = float(self.morph_weights.get(mt["name"], 0.0))
+                    if abs(mw) > 1e-6:
+                        active_mt.append((mt, mw))
+                if active_mt:
+                    pos_cur = list(pos_list)
+                    norm_cur = list(norm_list)
+                    for mt, mw in active_mt:
+                        for vi, dx, dy, dz in mt["pos_deltas"]:
+                            px, py, pz = pos_cur[vi]
+                            pos_cur[vi] = (px + mw * dx, py + mw * dy, pz + mw * dz)
+                        for vi, dx, dy, dz in mt["norm_deltas"]:
+                            nx, ny, nz = norm_cur[vi]
+                            norm_cur[vi] = (nx + mw * dx, ny + mw * dy, nz + mw * dz)
+                    pos_list = pos_cur
+                    norm_list = norm_cur
             verts_flat = [0.0] * (n_verts * 8)
 
             if skin_idx is not None and skin_idx in skin_palette and influences is not None:
@@ -1022,6 +1180,9 @@ def load_glb_model(filepath):
                         pairs = [(js[0], 1.0)]
                     influences.append(pairs)
 
+            morph_targets, morph_defaults = _extract_morph_targets(
+                gltf, bin_chunk, mesh, prim, len(pos_list)
+            )
             mat_idx = prim.get("material", -1)
             prims_out.append({
                 "positions": pos_list,
@@ -1029,6 +1190,8 @@ def load_glb_model(filepath):
                 "uvs": uv_list,
                 "indices": idx_list,
                 "influences": influences,
+                "morph_targets": morph_targets,
+                "morph_defaults": morph_defaults,
                 "mat_idx": mat_idx,
             })
         decoded_meshes[m_idx] = prims_out
@@ -1063,6 +1226,8 @@ def load_glb_model(filepath):
             mesh_instances.append((m_idx, -1, None))
 
     prim_records = []
+    morph_list = []
+    morph_defaults = {}
     total_tris = 0
 
     for m_idx, node_idx, skin_idx in mesh_instances:
@@ -1072,6 +1237,11 @@ def load_glb_model(filepath):
             if img_idx is not None and img_idx not in images_map:
                 img_idx = None
 
+            for m_name, m_def in prim.get("morph_defaults", []):
+                if m_name not in morph_defaults:
+                    morph_list.append(m_name)
+                    morph_defaults[m_name] = m_def
+
             use_skin = skin_idx if (skin_idx is not None and prim["influences"] is not None) else None
             prim_records.append({
                 "positions": prim["positions"],
@@ -1079,6 +1249,7 @@ def load_glb_model(filepath):
                 "uvs": prim["uvs"],
                 "indices": prim["indices"],
                 "influences": prim["influences"] if use_skin is not None else None,
+                "morph_targets": prim.get("morph_targets"),
                 "skin_idx": use_skin,
                 "node_idx": node_idx,
                 "base_color": minfo["base_color"],
@@ -1098,6 +1269,8 @@ def load_glb_model(filepath):
         skins_data=skins_data,
         joint_list=joint_list,
         norm_params=(0.0, 0.0, 0.0, 1.0),
+        morph_list=morph_list,
+        morph_defaults=morph_defaults,
     )
 
     xs, ys, zs = [], [], []
@@ -1131,4 +1304,6 @@ def load_glb_model(filepath):
         skins_data=skins_data,
         joint_list=joint_list,
         norm_params=(cx, min_y, cz, s),
+        morph_list=morph_list,
+        morph_defaults=morph_defaults,
     )
